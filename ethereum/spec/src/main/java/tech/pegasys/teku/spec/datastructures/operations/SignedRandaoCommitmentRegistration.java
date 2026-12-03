@@ -1,0 +1,54 @@
+package tech.pegasys.teku.spec.datastructures.operations;
+
+import tech.pegasys.teku.bls.BLSSignature;
+import tech.pegasys.teku.infrastructure.ssz.containers.Container2;
+import tech.pegasys.teku.infrastructure.ssz.containers.ContainerSchema2;
+import tech.pegasys.teku.infrastructure.ssz.tree.TreeNode;
+import tech.pegasys.teku.infrastructure.unsigned.UInt64;
+import tech.pegasys.teku.spec.datastructures.type.SszSignature;
+import tech.pegasys.teku.spec.datastructures.type.SszSignatureSchema;
+
+public class SignedRandaoCommitmentRegistration
+    extends Container2<SignedRandaoCommitmentRegistration, RandaoCommitmentRegistration, SszSignature>
+    implements MessageWithValidatorId {
+    public static final SignedRandaoCommitmentRegistrationSchema SSZ_SCHEMA =
+        new SignedRandaoCommitmentRegistrationSchema();
+
+    public SignedRandaoCommitmentRegistration(
+        final RandaoCommitmentRegistration message, final BLSSignature signature) {
+        super(SSZ_SCHEMA, message, new SszSignature(signature));
+    }
+
+    protected SignedRandaoCommitmentRegistration(
+        final SignedRandaoCommitmentRegistrationSchema schema, final TreeNode backingNode) {
+        super(schema, backingNode);
+    }
+
+    public RandaoCommitmentRegistration getMessage() {
+        return getField0();
+    }
+
+    public BLSSignature getSignature() {
+        return getField1().getSignature();
+    }
+
+    @Override
+    public UInt64 getValidatorId() {
+        return getMessage().getValidatorIndex();
+    }
+
+    public static class SignedRandaoCommitmentRegistrationSchema
+        extends ContainerSchema2<SignedRandaoCommitmentRegistration, RandaoCommitmentRegistration, SszSignature> {
+        public SignedRandaoCommitmentRegistrationSchema() {
+            super(
+                "SignedRandaoCommitmentRegistration",
+                namedSchema("message", RandaoCommitmentRegistration.SSZ_SCHEMA),
+                namedSchema("signature", SszSignatureSchema.INSTANCE));
+        }
+
+        @Override
+        public SignedRandaoCommitmentRegistration createFromBackingNode(final TreeNode node) {
+            return new SignedRandaoCommitmentRegistration(this, node);
+        }
+    }
+}

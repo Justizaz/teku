@@ -1,9 +1,8 @@
 package tech.pegasys.teku.spec.config;
 
-import tech.pegasys.teku.infrastructure.bytes.Bytes4;
-import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.SpecMilestone;
 
+import java.util.Objects;
 import java.util.Optional;
 
 public class SpecConfigEip8321Impl extends DelegatingSpecConfigGloas implements SpecConfigEip8321 {
@@ -40,12 +39,23 @@ public class SpecConfigEip8321Impl extends DelegatingSpecConfigGloas implements 
     }
 
     @Override
-    public Bytes4 getEip8321ForkVersion() {
-        return null;
+    public boolean equals(final Object o) {
+        if(o == null || getClass() != o.getClass()) {
+            return false;
+        }
+        if(!super.equals(o)) {
+            return false;
+        }
+        SpecConfigEip8321Impl that = (SpecConfigEip8321Impl) o;
+        return commitmentRegistrationDelay == that.commitmentRegistrationDelay
+            && maxRandaoCommitmentRegistrations == that.maxRandaoCommitmentRegistrations;
     }
 
     @Override
-    public UInt64 getEip8321ForkEpoch() {
-        return null;
+    public int hashCode() {
+        return Objects.hash(
+            super.hashCode(),
+            commitmentRegistrationDelay,
+            maxRandaoCommitmentRegistrations);
     }
 }
