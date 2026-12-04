@@ -21,6 +21,7 @@ import tech.pegasys.teku.infrastructure.bytes.Bytes4;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.config.SpecConfig;
 import tech.pegasys.teku.spec.config.SpecConfigAltair;
+import tech.pegasys.teku.spec.config.SpecConfigAndParent;
 import tech.pegasys.teku.spec.config.SpecConfigLoader;
 import tech.pegasys.teku.spec.datastructures.state.Fork;
 import tech.pegasys.teku.spec.datastructures.util.ForkAndSpecMilestone;
@@ -28,6 +29,113 @@ import tech.pegasys.teku.spec.networks.Eth2Network;
 import tech.pegasys.teku.spec.schemas.registry.SchemaRegistryBuilder;
 
 public class ForkScheduleTest {
+  @Test
+  public void scheduleFromRealEipConfigUsesSelectedPathAndAncestry() {
+    final Bytes4 eipVersion = Bytes4.fromHexString("0xe8321038");
+    final SpecConfigAndParent<? extends SpecConfig> config =
+        SpecConfigLoader.loadConfig(
+            "minimal",
+            builder ->
+                builder
+                    .altairForkEpoch(UInt64.ZERO)
+                    .bellatrixForkEpoch(UInt64.ZERO)
+                    .capellaForkEpoch(UInt64.ZERO)
+                    .denebForkEpoch(UInt64.ZERO)
+                    .electraForkEpoch(UInt64.ZERO)
+                    .fuluForkEpoch(UInt64.ZERO)
+                    .gloasForkEpoch(UInt64.ZERO)
+                    .eip8321ForkEpoch(UInt64.ONE)
+                    .eip8321ForkVersion(eipVersion)
+                    .eip8321Builder(
+                        eip ->
+                            eip.commitmentRegistrationDelay(UInt64.valueOf(3))
+                                .maxRandaoCommitmentRegistrations(128)));
+    final ForkSchedule schedule = ForkSchedule.fromConfig(config, SpecMilestone.EIP8321);
+    final UInt64 forkSlot = UInt64.valueOf(config.specConfig().getSlotsPerEpoch());
+
+    assertThat(schedule.getFork(SpecMilestone.EIP8321).getPreviousVersion())
+        .isEqualTo(config.specConfig().getGloasForkVersion());
+    assertThat(schedule.getSpecMilestoneAtSlot(forkSlot)).isEqualTo(SpecMilestone.EIP8321);
+    assertThat(
+            schedule.getSpecMilestoneAtTime(
+                UInt64.ZERO, forkSlot.times(config.specConfig().getSecondsPerSlot())))
+        .isEqualTo(SpecMilestone.EIP8321);
+    assertThat(schedule.getSpecMilestoneAtForkVersion(eipVersion)).contains(SpecMilestone.EIP8321);
+    assertThat(schedule.getSupportedMilestones()).doesNotContain(SpecMilestone.HEZE);
+    assertThat(schedule.isMilestoneActivationEpoch(SpecMilestone.EIP8321, UInt64.ONE)).isTrue();
+    assertThat(schedule.isMilestoneActivationEpoch(SpecMilestone.HEZE, UInt64.ONE)).isFalse();
+    assertThat(schedule.isMilestoneActivationEpoch(SpecMilestone.GLOAS, UInt64.ZERO)).isTrue();
+    assertThat(schedule.isMilestoneActivationEpoch(SpecMilestone.GLOAS, UInt64.ONE)).isFalse();
+  }
+
+  @Test
+  public void scheduleFromRealHezeConfigMatchesSpecSchedule() {
+    final SpecConfigAndParent<? extends SpecConfig> config =
+        SpecConfigLoader.loadConfig(
+            "minimal",
+            builder ->
+                builder
+                    .altairForkEpoch(UInt64.ZERO)
+                    .bellatrixForkEpoch(UInt64.ZERO)
+                    .capellaForkEpoch(UInt64.ZERO)
+                    .denebForkEpoch(UInt64.ZERO)
+                    .electraForkEpoch(UInt64.ZERO)
+                    .fuluForkEpoch(UInt64.ZERO)
+                    .gloasForkEpoch(UInt64.ZERO)
+                    .hezeForkEpoch(UInt64.ONE));
+    final ForkSchedule schedule = ForkSchedule.fromConfig(config, SpecMilestone.HEZE);
+    assertThat(schedule).isEqualTo(SpecFactory.create(config).getForkSchedule());
+    assertThat(schedule.getSupportedMilestones())
+        .contains(SpecMilestone.HEZE)
+        .doesNotContain(SpecMilestone.EIP8321);
+  }
+
+  @Test
+  public void sparseEipScheduleUsesGloasPredecessor() {
+    final Bytes4 gloasVersion = Bytes4.fromHexString("0x01000000");
+    final Bytes4 eipVersion = Bytes4.fromHexString("0xe8321038");
+    final ForkSchedule schedule =
+        ForkSchedule.builder()
+            .addNextMilestone(
+                SpecMilestone.GLOAS, UInt64.ZERO, gloasVersion, UInt64.ZERO, UInt64.ZERO)
+            .addNextMilestone(
+                SpecMilestone.EIP8321,
+                UInt64.ONE,
+                eipVersion,
+                UInt64.valueOf(8),
+                UInt64.valueOf(96))
+            .build();
+    assertThat(schedule.getFork(SpecMilestone.EIP8321).getPreviousVersion())
+        .isEqualTo(gloasVersion);
+    assertThat(schedule.getSpecMilestoneAtEpoch(UInt64.ONE)).isEqualTo(SpecMilestone.EIP8321);
+    assertThat(schedule.getSupportedMilestones())
+        .contains(SpecMilestone.GLOAS, SpecMilestone.EIP8321)
+        .doesNotContain(SpecMilestone.HEZE);
+  }
+
+  @Test
+  public void siblingForksAreRejectedEvenAtSameEpoch() {
+    final ForkSchedule.Builder builder =
+        ForkSchedule.builder()
+            .addNextMilestone(
+                SpecMilestone.GLOAS, UInt64.ZERO, Bytes4.ZERO, UInt64.ZERO, UInt64.ZERO)
+            .addNextMilestone(
+                SpecMilestone.HEZE,
+                UInt64.ONE,
+                Bytes4.fromHexString("0x01000000"),
+                UInt64.ONE,
+                UInt64.ONE);
+    assertThatThrownBy(
+            () ->
+                builder.addNextMilestone(
+                    SpecMilestone.EIP8321,
+                    UInt64.ONE,
+                    Bytes4.fromHexString("0xe8321038"),
+                    UInt64.ONE,
+                    UInt64.ONE))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
   private static final SpecConfig MINIMAL_CONFIG =
       SpecConfigLoader.loadConfig(Eth2Network.MINIMAL.configName()).specConfig();
 

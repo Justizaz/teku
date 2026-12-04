@@ -46,6 +46,17 @@ import tech.pegasys.teku.spec.config.SpecConfigLoader;
 import tech.pegasys.teku.spec.networks.Eth2Network;
 
 public class SpecMilestoneTest {
+  @Test
+  public void gloasSuccessorsAreSiblings() {
+    assertThat(SpecMilestone.HEZE.getPreviousMilestone()).isEqualTo(GLOAS);
+    assertThat(SpecMilestone.EIP8321.getPreviousMilestone()).isEqualTo(GLOAS);
+    assertThat(SpecMilestone.HEZE.isDescendantOf(SpecMilestone.EIP8321)).isFalse();
+    assertThat(SpecMilestone.EIP8321.isDescendantOf(SpecMilestone.HEZE)).isFalse();
+    assertThat(SpecMilestone.getPathTo(SpecMilestone.EIP8321))
+        .contains(GLOAS, SpecMilestone.EIP8321)
+        .doesNotContain(SpecMilestone.HEZE);
+  }
+
   private static final SpecConfigGloas GLOAS_SPEC_CONFIG =
       SpecConfigLoader.loadConfig(Eth2Network.MINIMAL.configName())
           .specConfig()

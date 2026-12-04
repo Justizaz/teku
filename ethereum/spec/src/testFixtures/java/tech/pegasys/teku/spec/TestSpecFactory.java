@@ -52,6 +52,7 @@ public class TestSpecFactory {
       case FULU -> createMinimalFulu();
       case GLOAS -> createMinimalGloas();
       case HEZE -> createMinimalHeze();
+      case EIP8321 -> throw new UnsupportedOperationException("EIP-8321 is not yet supported");
     };
   }
 
@@ -66,6 +67,7 @@ public class TestSpecFactory {
       case FULU -> createMainnetFulu();
       case GLOAS -> createMainnetGloas();
       case HEZE -> createMainnetHeze();
+      case EIP8321 -> throw new UnsupportedOperationException("EIP-8321 is not yet supported");
     };
   }
 
@@ -384,6 +386,9 @@ public class TestSpecFactory {
       final Consumer<SpecConfigBuilder> configModifier,
       final Map<String, Object> configOverrides) {
 
+    if (specMilestone == SpecMilestone.EIP8321) {
+      throw new UnsupportedOperationException("EIP-8321 is not yet supported");
+    }
     Consumer<SpecConfigBuilder> defaultModifier = __ -> {};
     if (specMilestone.isGreaterThanOrEqualTo(SpecMilestone.ALTAIR)) {
       defaultModifier = defaultModifier.andThen(builder -> builder.altairForkEpoch(UInt64.ZERO));

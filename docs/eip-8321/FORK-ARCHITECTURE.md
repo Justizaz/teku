@@ -2,7 +2,7 @@
 
 ## Baselines and decisions
 
-This is a static engineering map, not an implementation or proof of runtime behavior. The current upstream baseline is `d5754e6`: it has Gloas and Heze but no EIP-8321 Java implementation. Historical Heze/BLAKE3 implementation `e78fc07bf75585bf74baa5219069ff17e4d268a6` is the behavioral reference, not the target ancestry or hash algorithm. See [porting map](PORTING-MAP.md).
+This is a static engineering map, not proof of runtime behavior. The upstream baseline `d5754e6` has Gloas and Heze; the current worktree adds M1 EIP-8321 scheduling and configuration, not an operational EIP spec. Historical Heze/BLAKE3 implementation `e78fc07bf75585bf74baa5219069ff17e4d268a6` is the behavioral reference, not the target ancestry or hash algorithm. See [porting map](PORTING-MAP.md).
 
 The approved topology is Gloas → Heze, Gloas → EIP-8321, or Gloas alone; reject configurations enabling both successors, including equal epochs. Preserve existing Heze functionality and configuration. EIP-8321 is not a child of Heze. The approved hash operations, SSZ schemas, initialization and development-network baseline are recorded in [implementation decisions](IMPLEMENTATION-DECISIONS.md); engineering details and interoperability verification remain to be completed, not the approved protocol decisions reopened.
 
@@ -12,11 +12,11 @@ Unless otherwise specified, paths below are relative to `ethereum/spec/src/main/
 
 ### Scheduling and configuration
 
-- `SpecMilestone.java` ends in `GLOAS`, `HEZE`; comparisons, predecessor lookup and milestone enumeration use enum order rather than ancestry. Adding an EIP enum entry alone would imply an incorrect Heze predecessor and capability ordering.
-- `config/builder/SpecConfigBuilder.java` and `config/builder/BuilderChain.java` build one linear chain through Gloas and Heze; `config/SpecConfigAndParent.java` represents a single parent chain. Select the Gloas-derived successor configuration without removing or breaking the Heze builder.
-- `SpecFactory.java` selects the highest configured fork, `Spec.java` creates versions through that milestone, and `SpecVersion.java` constructs configs, schemas and logic. Add EIP configuration and version construction and validate exclusivity before path construction. A disabled successor must not become an active predecessor or require its configuration on the other path.
-- `ForkSchedule.java` expects ordered milestones and epochs and uses the preceding scheduled fork version; same-epoch entries can eclipse each other. Construct and expose the selected path, including correct previous versions, supported milestones and activation/eclipsing behavior. Reject both successors instead of using eclipse semantics to choose between them.
-- Audit enum-prefix and ordinal assumptions, including the startup blob-limit predecessor in `Spec.java` and `eth-reference-tests/src/referenceTest/java/tech/pegasys/teku/reference/altair/fork/ForkUpgradeTestExecutor.java`. Distinguish selected-path order from ancestry and fork capabilities; review comparisons and switch statements throughout the project.
+- `SpecMilestone.java` models Heze and EIP-8321 as siblings with Gloas as their predecessor, and exposes ancestry and selected-path helpers. Its ordinal comparisons still express total enum ordering, not ancestry or inherited capabilities.
+- `config/builder/SpecConfigBuilder.java` selects a Gloas-derived Heze or EIP configuration and rejects both successors enabled, including at the same epoch. `config/SpecConfigAndParent.java` retains the selected parent chain; `config/SpecConfigReader.java` loads EIP parameters and the EIP builder exports overrides to raw configuration.
+- `ForkSchedule.fromConfig` constructs selected-path scheduling metadata without constructing `SpecVersion` or EIP logic. It handles predecessor versions and equal-epoch eclipsing; activation checks use ancestry so a sibling is not treated as active. `Spec.java` uses selected-path construction and delegates activation to the schedule.
+- `SpecFactory.java` and `SpecVersion.java` explicitly reject complete EIP spec construction until M2. Gloas and Heze remain constructible; generic spec fixtures exclude EIP while it is unsupported. EIP networking dispatch is explicitly unsupported and remains later work.
+- M2 must address enum-prefix and ordinal assumptions in schema providers and registries; later API and networking capability gates also need sibling-aware review. Keep ordinal comparisons that genuinely represent total ordering.
 - `logic/StateTransition.java` dispatches the destination upgrade on milestone change. Ensure EIP can upgrade only a Gloas state; no Heze → EIP transition is specified. `logic/versions/fulu/helpers/BpoForkSchedule.java` schedules blob parameters, not fork schemas or state upgrades.
 
 ### Schemas and upgrade

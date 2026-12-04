@@ -45,6 +45,7 @@ public class SpecSupplier implements ArbitrarySupplier<Spec> {
   public Arbitrary<Spec> get() {
     Arbitrary<SpecMilestone> milestone =
         Arbitraries.of(SpecMilestone.class)
+            .filter(m -> m != SpecMilestone.EIP8321)
             .filter(m -> m.isGreaterThanOrEqualTo(minimumSpecMilestone))
             .filter(m -> m.isLessThanOrEqualTo(maximumSpecMilestone));
     // Ephemery loads its config from a remote URL, which would be fetched for every generated spec

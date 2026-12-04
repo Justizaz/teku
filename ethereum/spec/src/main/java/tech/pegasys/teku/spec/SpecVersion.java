@@ -90,6 +90,8 @@ public class SpecVersion extends DelegatingSpecLogic {
           specConfig.toVersionGloas().map(config -> createGloas(config, schemaRegistryBuilder));
       case HEZE ->
           specConfig.toVersionHeze().map(config -> createHeze(config, schemaRegistryBuilder));
+      case EIP8321 ->
+          throw new UnsupportedOperationException("EIP-8321 spec construction requires M2");
     };
   }
 

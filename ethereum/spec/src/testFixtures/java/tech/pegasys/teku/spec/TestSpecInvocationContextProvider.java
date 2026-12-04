@@ -53,6 +53,7 @@ public class TestSpecInvocationContextProvider implements TestTemplateInvocation
 
     if (testSpecContext.allMilestones()) {
       milestones = new HashSet<>(List.of(SpecMilestone.values()));
+      milestones.remove(SpecMilestone.EIP8321);
     } else {
       milestones = new HashSet<>(List.of(testSpecContext.milestone()));
     }

@@ -14,6 +14,7 @@
 package tech.pegasys.teku.spec;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Optional;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -107,6 +108,12 @@ class SpecVersionTest {
                 SpecConfigHeze.required(minimalConfig), SchemaRegistryBuilder.create());
         actualVersion =
             SpecVersion.create(SpecMilestone.HEZE, minimalConfig, SchemaRegistryBuilder.create());
+      }
+      case EIP8321 -> {
+        assertThatThrownBy(
+                () -> SpecVersion.create(milestone, minimalConfig, SchemaRegistryBuilder.create()))
+            .isInstanceOf(UnsupportedOperationException.class);
+        return;
       }
     }
 

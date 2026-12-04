@@ -222,7 +222,7 @@ public class Spec {
     final ForkSchedule.Builder forkScheduleBuilder = ForkSchedule.builder();
     final SchemaRegistryBuilder schemaRegistryBuilder = SchemaRegistryBuilder.create();
 
-    for (SpecMilestone milestone : SpecMilestone.getMilestonesUpTo(highestMilestoneSupported)) {
+    for (SpecMilestone milestone : SpecMilestone.getPathTo(highestMilestoneSupported)) {
       SpecVersion.create(
               milestone, specConfigAndParent.forMilestone(milestone), schemaRegistryBuilder)
           .ifPresent(
@@ -406,8 +406,7 @@ public class Spec {
    * active, including the genesis epoch when the milestone is active from genesis.
    */
   public boolean isMilestoneActivationEpoch(final SpecMilestone milestone, final UInt64 epoch) {
-    return atEpoch(epoch).getMilestone().isGreaterThanOrEqualTo(milestone)
-        && (epoch.isZero() || atEpoch(epoch.minus(1)).getMilestone().isLessThan(milestone));
+    return forkSchedule.isMilestoneActivationEpoch(milestone, epoch);
   }
 
   public Fork fork(final UInt64 epoch) {
@@ -1620,7 +1619,7 @@ public class Spec {
       case PHASE0, ALTAIR, BELLATRIX, CAPELLA -> Optional.empty();
       case DENEB, ELECTRA ->
           Optional.of(SpecConfigDeneb.required(specVersion.getConfig()).getMaxBlobsPerBlock());
-      case FULU, GLOAS, HEZE -> {
+      case FULU, GLOAS, HEZE, EIP8321 -> {
         final UInt64 epoch = specVersion.miscHelpers().computeEpochAtSlot(slot);
         yield Optional.of(
             MiscHelpersFulu.required(specVersion.miscHelpers())

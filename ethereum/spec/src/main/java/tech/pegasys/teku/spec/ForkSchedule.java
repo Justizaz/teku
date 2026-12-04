@@ -34,6 +34,8 @@ import tech.pegasys.teku.infrastructure.bytes.Bytes4;
 import tech.pegasys.teku.infrastructure.collections.TekuPair;
 import tech.pegasys.teku.infrastructure.logging.EventLogger;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
+import tech.pegasys.teku.spec.config.SpecConfig;
+import tech.pegasys.teku.spec.config.SpecConfigAndParent;
 import tech.pegasys.teku.spec.datastructures.state.Fork;
 import tech.pegasys.teku.spec.datastructures.util.ForkAndSpecMilestone;
 
@@ -77,7 +79,7 @@ public class ForkSchedule {
    *     milestones which are activated at the same epoch.
    */
   public List<SpecMilestone> getSupportedMilestones() {
-    return SpecMilestone.getMilestonesUpTo(getHighestSupportedMilestone());
+    return SpecMilestone.getPathTo(getHighestSupportedMilestone());
   }
 
   /**
@@ -157,6 +159,18 @@ public class ForkSchedule {
     return epochToMilestone.floorEntry(epoch).getValue();
   }
 
+  public boolean isMilestoneActivationEpoch(final SpecMilestone milestone, final UInt64 epoch) {
+    final SpecMilestone current = getSpecMilestoneAtEpoch(epoch);
+    if (current != milestone && !current.isDescendantOf(milestone)) {
+      return false;
+    }
+    if (epoch.isZero()) {
+      return true;
+    }
+    final SpecMilestone previous = getSpecMilestoneAtEpoch(epoch.minus(1));
+    return previous != milestone && !previous.isDescendantOf(milestone);
+  }
+
   public SpecMilestone getSpecMilestoneAtSlot(final UInt64 slot) {
     return slotToMilestone.floorEntry(slot).getValue();
   }
@@ -191,6 +205,16 @@ public class ForkSchedule {
     return new Builder();
   }
 
+  public static ForkSchedule fromConfig(
+      final SpecConfigAndParent<? extends SpecConfig> config,
+      final SpecMilestone highestMilestone) {
+    final Builder builder = builder();
+    for (final SpecMilestone milestone : SpecMilestone.getPathTo(highestMilestone)) {
+      builder.addNextMilestone(milestone, config.forMilestone(milestone));
+    }
+    return builder.build();
+  }
+
   public static class Builder {
     private final NavigableMap<UInt64, SpecMilestone> epochToMilestone = new TreeMap<>();
     private final NavigableMap<UInt64, SpecMilestone> slotToMilestone = new TreeMap<>();
@@ -221,26 +245,30 @@ public class ForkSchedule {
     }
 
     public Builder addNextMilestone(final SpecVersion spec) {
-      processMilestone(spec);
-      return this;
+      return addNextMilestone(spec.getMilestone(), spec.getConfig());
     }
 
-    private void processMilestone(final SpecVersion spec) {
-      final SpecMilestone milestone = spec.getMilestone();
-      final Optional<UInt64> maybeForkEpoch =
-          SpecMilestone.getForkEpoch(spec.getConfig(), milestone);
-      final Optional<Bytes4> maybeForkVersion =
-          SpecMilestone.getForkVersion(spec.getConfig(), milestone);
+    public Builder addNextMilestone(final SpecMilestone milestone, final SpecConfig config) {
+      final Optional<UInt64> maybeForkEpoch = SpecMilestone.getForkEpoch(config, milestone);
+      final Optional<Bytes4> maybeForkVersion = SpecMilestone.getForkVersion(config, milestone);
       if (maybeForkEpoch.isEmpty() || maybeForkVersion.isEmpty()) {
         // This milestone is not enabled
-        return;
+        return this;
       }
-
-      // Current fork info
       final UInt64 forkEpoch = maybeForkEpoch.get();
-      final Bytes4 forkVersion = maybeForkVersion.get();
-      final UInt64 forkSlot = spec.miscHelpers().computeStartSlotAtEpoch(forkEpoch);
-      final UInt64 genesisOffset = spec.miscHelpers().computeTimeAtSlot(UInt64.ZERO, forkSlot);
+      final UInt64 forkSlot = forkEpoch.times(config.getSlotsPerEpoch());
+      final UInt64 genesisOffset =
+          forkSlot.minus(SpecConfig.GENESIS_SLOT).times(config.getSecondsPerSlot());
+      return addNextMilestone(
+          milestone, forkEpoch, maybeForkVersion.get(), forkSlot, genesisOffset);
+    }
+
+    public Builder addNextMilestone(
+        final SpecMilestone milestone,
+        final UInt64 forkEpoch,
+        final Bytes4 forkVersion,
+        final UInt64 forkSlot,
+        final UInt64 genesisOffset) {
       final Fork fork = new Fork(prevForkVersion.orElse(forkVersion), forkVersion, forkEpoch);
 
       // Validate against prev fork
@@ -259,8 +287,7 @@ public class ForkSchedule {
                 milestone, forkEpoch, prevMilestoneForkEpoch);
         throw new IllegalArgumentException(msg);
       }
-      if (prevMilestone.isPresent()
-          && !SpecMilestone.areMilestonesInOrder(prevMilestone.get(), milestone)) {
+      if (prevMilestone.isPresent() && !milestone.isDescendantOf(prevMilestone.get())) {
         throw new IllegalArgumentException("Attempt to process milestones out of order");
       }
 
@@ -287,6 +314,7 @@ public class ForkSchedule {
       prevMilestone = Optional.of(milestone);
       prevMilestoneForkEpoch = forkEpoch;
       prevForkVersion = Optional.of(forkVersion);
+      return this;
     }
   }
 }

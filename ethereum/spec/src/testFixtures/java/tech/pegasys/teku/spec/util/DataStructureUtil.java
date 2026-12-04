@@ -2335,6 +2335,7 @@ public final class DataStructureUtil {
       case ELECTRA -> stateBuilderElectra(validatorCount, numItemsInSszLists);
       case FULU -> stateBuilderFulu(validatorCount, numItemsInSszLists);
       case GLOAS, HEZE -> stateBuilderGloas(validatorCount, builderCount, numItemsInSszLists);
+      case EIP8321 -> throw new UnsupportedOperationException("EIP-8321 is not yet supported");
     };
   }
 

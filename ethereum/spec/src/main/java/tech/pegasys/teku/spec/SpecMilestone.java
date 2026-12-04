@@ -16,6 +16,7 @@ package tech.pegasys.teku.spec;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -33,7 +34,8 @@ public enum SpecMilestone {
   ELECTRA,
   FULU,
   GLOAS,
-  HEZE;
+  HEZE,
+  EIP8321;
 
   /**
    * Returns true if this milestone is at or after the supplied milestone ({@code other})
@@ -57,6 +59,10 @@ public enum SpecMilestone {
     return compareTo(other) < 0;
   }
 
+  public boolean isDescendantOf(final SpecMilestone ancestor) {
+    return getAllPriorMilestones(this).contains(ancestor);
+  }
+
   /**
    * Returns true if this milestone is in the [{@code start}, {@code end}] range (start included,
    * end included).
@@ -69,8 +75,7 @@ public enum SpecMilestone {
   @SuppressWarnings("EnumOrdinal")
   public SpecMilestone getPreviousMilestone() {
     checkArgument(!equals(PHASE0), "There is no milestone prior to Phase0");
-    final SpecMilestone[] values = SpecMilestone.values();
-    return values[ordinal() - 1];
+    return this == EIP8321 ? GLOAS : SpecMilestone.values()[ordinal() - 1];
   }
 
   /** Returns the milestone prior to this milestone */
@@ -79,8 +84,7 @@ public enum SpecMilestone {
     if (this.equals(PHASE0)) {
       return Optional.empty();
     }
-    final SpecMilestone[] values = SpecMilestone.values();
-    return Optional.of(values[ordinal() - 1]);
+    return Optional.of(getPreviousMilestone());
   }
 
   /**
@@ -88,9 +92,8 @@ public enum SpecMilestone {
    * @return An ordered list of all milestones preceding the supplied milestone
    */
   public static List<SpecMilestone> getAllPriorMilestones(final SpecMilestone milestone) {
-    final List<SpecMilestone> allMilestones = Arrays.asList(SpecMilestone.values());
-    final int milestoneIndex = allMilestones.indexOf(milestone);
-    return allMilestones.subList(0, milestoneIndex);
+    final List<SpecMilestone> path = getPathTo(milestone);
+    return path.subList(0, path.size() - 1);
   }
 
   /**
@@ -98,19 +101,27 @@ public enum SpecMilestone {
    * @return An ordered list of the supplied milestone and all milestones succeeding it
    */
   public static List<SpecMilestone> getAllMilestonesFrom(final SpecMilestone milestone) {
-    final List<SpecMilestone> allMilestones = Arrays.asList(SpecMilestone.values());
-    final int milestoneIndex = allMilestones.indexOf(milestone);
-    return allMilestones.subList(milestoneIndex, SpecMilestone.values().length);
+    return Arrays.stream(values())
+        .filter(candidate -> candidate == milestone || candidate.isDescendantOf(milestone))
+        .toList();
   }
 
   /**
    * @param milestone The milestone being inspected
    * @return An ordered list of all milestones up to and included the specified milestone
    */
+  @SuppressWarnings("EnumOrdinal")
   public static List<SpecMilestone> getMilestonesUpTo(final SpecMilestone milestone) {
-    final List<SpecMilestone> allMilestones = Arrays.asList(SpecMilestone.values());
-    final int milestoneIndex = allMilestones.indexOf(milestone);
-    return allMilestones.subList(0, milestoneIndex + 1);
+    return Arrays.asList(values()).subList(0, milestone.ordinal() + 1);
+  }
+
+  public static List<SpecMilestone> getPathTo(final SpecMilestone milestone) {
+    if (milestone == EIP8321) {
+      final List<SpecMilestone> path = new ArrayList<>(getMilestonesUpTo(GLOAS));
+      path.add(EIP8321);
+      return List.copyOf(path);
+    }
+    return getMilestonesUpTo(milestone);
   }
 
   public static SpecMilestone getHighestMilestone() {
@@ -143,6 +154,7 @@ public enum SpecMilestone {
       case FULU -> specConfig.toVersionFulu().map(SpecConfig::getFuluForkVersion);
       case GLOAS -> specConfig.toVersionGloas().map(SpecConfig::getGloasForkVersion);
       case HEZE -> specConfig.toVersionHeze().map(SpecConfig::getHezeForkVersion);
+      case EIP8321 -> specConfig.toVersionEip8321().map(SpecConfig::getEip8321ForkVersion);
     };
   }
 
@@ -160,6 +172,7 @@ public enum SpecMilestone {
       case FULU -> specConfig.toVersionFulu().map(SpecConfig::getFuluForkEpoch);
       case GLOAS -> specConfig.toVersionGloas().map(SpecConfig::getGloasForkEpoch);
       case HEZE -> specConfig.toVersionHeze().map(SpecConfig::getHezeForkEpoch);
+      case EIP8321 -> specConfig.toVersionEip8321().map(SpecConfig::getEip8321ForkEpoch);
     };
   }
 

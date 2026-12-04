@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.apache.logging.log4j.LogManager;
@@ -34,7 +35,7 @@ import tech.pegasys.teku.infrastructure.bytes.Bytes4;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.config.SpecConfig;
 import tech.pegasys.teku.spec.config.SpecConfigAndParent;
-import tech.pegasys.teku.spec.config.SpecConfigHeze;
+import tech.pegasys.teku.spec.config.SpecConfigGloas;
 import tech.pegasys.teku.spec.config.SpecConfigPhase0;
 import tech.pegasys.teku.spec.logic.common.statetransition.blockvalidator.BatchSignatureVerifier;
 import tech.pegasys.teku.spec.logic.common.statetransition.blockvalidator.BatchSignatureVerifierImpl;
@@ -147,6 +148,7 @@ public class SpecConfigBuilder {
   private final FuluBuilder fuluBuilder = new FuluBuilder();
   private final GloasBuilder gloasBuilder = new GloasBuilder();
   private final HezeBuilder hezeBuilder = new HezeBuilder();
+  private final Eip8321Builder eip8321Builder = new Eip8321Builder();
 
   // Forks
   private Bytes4 altairForkVersion;
@@ -157,6 +159,7 @@ public class SpecConfigBuilder {
   private Bytes4 fuluForkVersion;
   private Bytes4 gloasForkVersion;
   private Bytes4 hezeForkVersion;
+  private Bytes4 eip8321ForkVersion;
   private UInt64 altairForkEpoch = FAR_FUTURE_EPOCH;
   private UInt64 bellatrixForkEpoch = FAR_FUTURE_EPOCH;
   private UInt64 capellaForkEpoch = FAR_FUTURE_EPOCH;
@@ -165,6 +168,7 @@ public class SpecConfigBuilder {
   private UInt64 fuluForkEpoch = FAR_FUTURE_EPOCH;
   private UInt64 gloasForkEpoch = FAR_FUTURE_EPOCH;
   private UInt64 hezeForkEpoch = FAR_FUTURE_EPOCH;
+  private UInt64 eip8321ForkEpoch = FAR_FUTURE_EPOCH;
 
   private BLSSignatureVerifier blsSignatureVerifier = BLSSignatureVerifier.SIMPLE;
   private Supplier<BatchSignatureVerifier> batchSignatureVerifierSupplier =
@@ -175,23 +179,24 @@ public class SpecConfigBuilder {
   // Ephemery-specific optional field
   private UInt64 ephemeryResetPeriod;
 
-  private final BuilderChain<SpecConfig, SpecConfigHeze> builderChain =
+  private final BuilderChain<SpecConfig, SpecConfigGloas> builderChain =
       BuilderChain.create(altairBuilder)
           .appendBuilder(bellatrixBuilder)
           .appendBuilder(capellaBuilder)
           .appendBuilder(denebBuilder)
           .appendBuilder(electraBuilder)
           .appendBuilder(fuluBuilder)
-          .appendBuilder(gloasBuilder)
-          .appendBuilder(hezeBuilder);
+          .appendBuilder(gloasBuilder);
 
-  public SpecConfigAndParent<SpecConfigHeze> build() {
-    builderChain.addOverridableItemsToRawConfig(
+  public SpecConfigAndParent<? extends SpecConfig> build() {
+    final BiConsumer<String, Object> applyRawOverride =
         (key, value) -> {
           if (value != null) {
             rawConfig.put(key, value);
           }
-        });
+        };
+    builderChain.addOverridableItemsToRawConfig(applyRawOverride);
+    eip8321Builder.addOverridableItemsToRawConfig(applyRawOverride);
 
     if (maxPayloadSize == null && rawConfig.containsKey("GOSSIP_MAX_SIZE")) {
       try {
@@ -349,9 +354,14 @@ public class SpecConfigBuilder {
                 gloasForkEpoch,
                 hezeForkVersion,
                 hezeForkEpoch,
+                eip8321ForkVersion,
+                eip8321ForkEpoch,
                 Optional.ofNullable(ephemeryResetPeriod)));
 
-    return builderChain.build(config);
+    final SpecConfigAndParent<SpecConfigGloas> gloasConfig = builderChain.build(config);
+    return eip8321ForkEpoch.equals(FAR_FUTURE_EPOCH)
+        ? hezeBuilder.build(gloasConfig)
+        : eip8321Builder.build(gloasConfig);
   }
 
   private Map<String, Object> getValidationMap() {
@@ -439,6 +449,8 @@ public class SpecConfigBuilder {
     constants.put("gloasForkEpoch", gloasForkEpoch);
     constants.put("hezeForkVersion", hezeForkVersion);
     constants.put("hezeForkEpoch", hezeForkEpoch);
+    constants.put("eip8321ForkVersion", eip8321ForkVersion);
+    constants.put("eip8321ForkEpoch", eip8321ForkEpoch);
     return constants;
   }
 
@@ -469,6 +481,9 @@ public class SpecConfigBuilder {
     if (hezeForkEpoch.equals(FAR_FUTURE_EPOCH) && hezeForkVersion == null) {
       hezeForkVersion = SpecBuilderUtil.PLACEHOLDER_FORK_VERSION;
     }
+    if (eip8321ForkEpoch.equals(FAR_FUTURE_EPOCH) && eip8321ForkVersion == null) {
+      eip8321ForkVersion = SpecBuilderUtil.PLACEHOLDER_FORK_VERSION;
+    }
 
     // ensure raw config is accurate
     rawConfig.put("ALTAIR_FORK_EPOCH", altairForkEpoch);
@@ -479,6 +494,7 @@ public class SpecConfigBuilder {
     rawConfig.put("FULU_FORK_EPOCH", fuluForkEpoch);
     rawConfig.put("GLOAS_FORK_EPOCH", gloasForkEpoch);
     rawConfig.put("HEZE_FORK_EPOCH", hezeForkEpoch);
+    rawConfig.put("EIP8321_FORK_EPOCH", eip8321ForkEpoch);
 
     rawConfig.put("ALTAIR_FORK_VERSION", altairForkVersion);
     rawConfig.put("BELLATRIX_FORK_VERSION", bellatrixForkVersion);
@@ -488,6 +504,7 @@ public class SpecConfigBuilder {
     rawConfig.put("FULU_FORK_VERSION", fuluForkVersion);
     rawConfig.put("GLOAS_FORK_VERSION", gloasForkVersion);
     rawConfig.put("HEZE_FORK_VERSION", hezeForkVersion);
+    rawConfig.put("EIP8321_FORK_VERSION", eip8321ForkVersion);
 
     // tell the fork builders their fork epoch
     altairBuilder.setForkEpoch(altairForkEpoch);
@@ -498,10 +515,14 @@ public class SpecConfigBuilder {
     fuluBuilder.setForkEpoch(fuluForkEpoch);
     gloasBuilder.setForkEpoch(gloasForkEpoch);
     hezeBuilder.setForkEpoch(hezeForkEpoch);
+    eip8321Builder.setForkEpoch(eip8321ForkEpoch);
   }
 
   private void validate() {
     checkArgument(!rawConfig.isEmpty(), "Raw spec config must be provided");
+    checkArgument(
+        hezeForkEpoch.equals(FAR_FUTURE_EPOCH) || eip8321ForkEpoch.equals(FAR_FUTURE_EPOCH),
+        "Heze and EIP-8321 cannot both be enabled");
     final List<Optional<String>> maybeErrors = new ArrayList<>();
     final Map<String, Object> constants = getValidationMap();
 
@@ -517,6 +538,15 @@ public class SpecConfigBuilder {
               String.join(", ", fieldsFailingValidation)));
     }
     builderChain.validate();
+    hezeBuilder.validate();
+    eip8321Builder.validate();
+    if (!eip8321ForkEpoch.equals(FAR_FUTURE_EPOCH)) {
+      checkArgument(
+          eip8321Builder
+              .getCommitmentRegistrationDelay()
+              .isGreaterThanOrEqualTo(UInt64.valueOf(minSeedLookahead).plus(2)),
+          "COMMITMENT_REGISTRATION_DELAY must be at least MIN_SEED_LOOKAHEAD + 2");
+    }
   }
 
   public SpecConfigBuilder rawConfig(final Map<String, ?> rawConfig) {
@@ -728,6 +758,16 @@ public class SpecConfigBuilder {
   public SpecConfigBuilder hezeForkEpoch(final UInt64 hezeForkEpoch) {
     checkNotNull(hezeForkEpoch);
     this.hezeForkEpoch = hezeForkEpoch;
+    return this;
+  }
+
+  public SpecConfigBuilder eip8321ForkVersion(final Bytes4 eip8321ForkVersion) {
+    this.eip8321ForkVersion = checkNotNull(eip8321ForkVersion);
+    return this;
+  }
+
+  public SpecConfigBuilder eip8321ForkEpoch(final UInt64 eip8321ForkEpoch) {
+    this.eip8321ForkEpoch = checkNotNull(eip8321ForkEpoch);
     return this;
   }
 
@@ -1077,7 +1117,12 @@ public class SpecConfigBuilder {
   }
 
   public SpecConfigBuilder hezeBuilder(final Consumer<HezeBuilder> consumer) {
-    builderChain.withBuilder(HezeBuilder.class, consumer);
+    consumer.accept(hezeBuilder);
+    return this;
+  }
+
+  public SpecConfigBuilder eip8321Builder(final Consumer<Eip8321Builder> consumer) {
+    consumer.accept(eip8321Builder);
     return this;
   }
 

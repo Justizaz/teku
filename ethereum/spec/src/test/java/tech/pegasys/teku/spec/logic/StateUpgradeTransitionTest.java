@@ -113,6 +113,7 @@ public class StateUpgradeTransitionTest {
             afterBeaconStateClass = BeaconStateGloas.class;
             yield TestSpecFactory.createMinimalWithHezeForkEpoch(milestoneTransitionEpoch);
           }
+          case EIP8321 -> throw new UnsupportedOperationException("EIP-8321 is not yet supported");
         };
 
     genesis = createGenesis(spec);

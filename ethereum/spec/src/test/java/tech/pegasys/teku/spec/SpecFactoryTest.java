@@ -15,15 +15,20 @@ package tech.pegasys.teku.spec;
 
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 
+import java.util.List;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.TestTemplate;
+import org.junit.jupiter.api.extension.ExtensionContext;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.config.SpecConfig;
 import tech.pegasys.teku.spec.config.SpecConfigAndParent;
 import tech.pegasys.teku.spec.config.SpecConfigLoader;
+import tech.pegasys.teku.spec.networks.Eth2Network;
 
 @TestSpecContext(allMilestones = true)
 class SpecFactoryTest {
@@ -35,6 +40,23 @@ class SpecFactoryTest {
   void setup(final TestSpecInvocationContextProvider.SpecContext specContext) {
     this.milestone = specContext.getSpecMilestone();
     this.specContext = specContext;
+  }
+
+  @TestTemplate
+  void genericFixturesExcludeUnimplementedMilestone() {
+    final ExtensionContext context = mock(ExtensionContext.class);
+    doReturn(SpecFactoryTest.class).when(context).getRequiredTestClass();
+    final List<String> names =
+        new TestSpecInvocationContextProvider()
+            .provideTestTemplateInvocationContexts(context)
+            .map(invocation -> invocation.getDisplayName(1))
+            .toList();
+    assertThat(names.contains("GLOAS MINIMAL")).isTrue();
+    assertThat(names.contains("HEZE MINIMAL")).isTrue();
+    assertThat(names.contains("EIP8321 MINIMAL")).isFalse();
+    assertThatThrownBy(() -> TestSpecFactory.create(SpecMilestone.EIP8321, Eth2Network.MINIMAL))
+        .isInstanceOf(UnsupportedOperationException.class)
+        .hasMessageContaining("EIP-8321");
   }
 
   @TestTemplate

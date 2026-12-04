@@ -22,20 +22,24 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import org.apache.tuweni.bytes.Bytes32;
 import org.apache.tuweni.units.bigints.UInt256;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import tech.pegasys.teku.infrastructure.bytes.Bytes4;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.Spec;
 import tech.pegasys.teku.spec.SpecFactory;
+import tech.pegasys.teku.spec.SpecMilestone;
 import tech.pegasys.teku.spec.TestSpecFactory;
 import tech.pegasys.teku.spec.config.builder.AltairBuilder;
 import tech.pegasys.teku.spec.config.builder.BellatrixBuilder;
 import tech.pegasys.teku.spec.config.builder.CapellaBuilder;
 import tech.pegasys.teku.spec.config.builder.DenebBuilder;
+import tech.pegasys.teku.spec.config.builder.Eip8321Builder;
 import tech.pegasys.teku.spec.config.builder.ElectraBuilder;
 import tech.pegasys.teku.spec.config.builder.FuluBuilder;
 import tech.pegasys.teku.spec.config.builder.SpecConfigBuilder;
@@ -54,6 +58,7 @@ class SpecConfigBuilderTest {
           CapellaBuilder.class,
           DenebBuilder.class,
           ElectraBuilder.class,
+          Eip8321Builder.class,
           FuluBuilder.class);
 
   /**
@@ -209,6 +214,176 @@ class SpecConfigBuilderTest {
                             gloasBuilder -> gloasBuilder.minTransactionGas(UInt64.ZERO))))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("MIN_TRANSACTION_GAS must be positive");
+  }
+
+  @Test
+  void shouldBuildEip8321AsDirectGloasSuccessor() {
+    final Bytes4 version = Bytes4.fromHexString("0xe8321038");
+    final SpecConfigAndParent<? extends SpecConfig> config =
+        SpecConfigLoader.loadConfig(
+            "minimal",
+            builder ->
+                builder
+                    .eip8321ForkEpoch(UInt64.ONE)
+                    .eip8321ForkVersion(version)
+                    .eip8321Builder(
+                        eip ->
+                            eip.commitmentRegistrationDelay(UInt64.valueOf(3))
+                                .maxRandaoCommitmentRegistrations(128)));
+    final SpecConfigEip8321 eip = SpecConfigEip8321.required(config.specConfig());
+    assertThat(eip.getMilestone()).isEqualTo(SpecMilestone.EIP8321);
+    assertThat(eip.getEip8321ForkVersion()).isEqualTo(version);
+    assertThat(eip.getEip8321ForkEpoch()).isEqualTo(UInt64.ONE);
+    assertThat(eip.getCommitmentRegistrationDelay()).isEqualTo(UInt64.valueOf(3));
+    assertThat(eip.getMaxRandaoCommitmentRegistrations()).isEqualTo(128);
+    assertThat(eip.toVersionHeze()).isEmpty();
+    assertThat(config.parentSpecConfig().orElseThrow().specConfig().getMilestone())
+        .isEqualTo(SpecMilestone.GLOAS);
+    assertThat(eip.getRawConfig().get("EIP8321_FORK_EPOCH")).isEqualTo(UInt64.ONE);
+    assertThat(eip.getRawConfig().get("COMMITMENT_REGISTRATION_DELAY"))
+        .isEqualTo(UInt64.valueOf(3));
+    assertThat(eip.getRawConfig().get("MAX_RANDAO_COMMITMENT_REGISTRATIONS")).isEqualTo(128);
+    assertThat(eip.getMinTransactionGas())
+        .isEqualTo(
+            SpecConfigGloas.required(config.parentSpecConfig().orElseThrow().specConfig())
+                .getMinTransactionGas());
+  }
+
+  @Test
+  void shouldRejectBothSuccessorsIncludingEqualEpochs() {
+    for (final UInt64 hezeEpoch : new UInt64[] {UInt64.ONE, UInt64.valueOf(2)}) {
+      assertThatThrownBy(
+              () ->
+                  SpecConfigLoader.loadConfig(
+                      "minimal",
+                      builder -> builder.hezeForkEpoch(hezeEpoch).eip8321ForkEpoch(UInt64.ONE)))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("Heze and EIP-8321 cannot both be enabled");
+    }
+  }
+
+  @Test
+  void shouldRequireEipParametersAndMinimumDelay() {
+    assertThatThrownBy(
+            () ->
+                SpecConfigLoader.loadConfig(
+                    "minimal",
+                    builder ->
+                        builder
+                            .eip8321ForkEpoch(UInt64.ONE)
+                            .eip8321ForkVersion(Bytes4.fromHexString("0xe8321038"))))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("COMMITMENT_REGISTRATION_DELAY");
+    assertThatThrownBy(
+            () ->
+                SpecConfigLoader.loadConfig(
+                    "minimal",
+                    builder ->
+                        builder
+                            .eip8321ForkEpoch(UInt64.ONE)
+                            .eip8321ForkVersion(Bytes4.fromHexString("0xe8321038"))
+                            .eip8321Builder(
+                                eip ->
+                                    eip.commitmentRegistrationDelay(UInt64.ONE)
+                                        .maxRandaoCommitmentRegistrations(128))))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("COMMITMENT_REGISTRATION_DELAY must be at least");
+  }
+
+  @Test
+  void shouldPreserveDisabledAndHezeConfigurations() {
+    final SpecConfigAndParent<? extends SpecConfig> config =
+        SpecConfigLoader.loadConfig("minimal", builder -> {});
+    assertThat(config.specConfig().getEip8321ForkEpoch()).isEqualTo(SpecConfig.FAR_FUTURE_EPOCH);
+    assertThat(config.specConfig().toVersionHeze()).isPresent();
+    assertThat(config.specConfig().toVersionEip8321()).isEmpty();
+    assertThat(config.parentSpecConfig().orElseThrow().specConfig().getMilestone())
+        .isEqualTo(SpecMilestone.GLOAS);
+    final SpecConfigAndParent<? extends SpecConfig> heze =
+        SpecConfigLoader.loadConfig("minimal", builder -> builder.hezeForkEpoch(UInt64.ONE));
+    assertThat(heze.specConfig().getHezeForkEpoch()).isEqualTo(UInt64.ONE);
+    assertThat(heze.specConfig().toVersionHeze()).isPresent();
+    assertThat(heze.specConfig().toVersionEip8321()).isEmpty();
+  }
+
+  @Test
+  void shouldRequireVersionWhenEipEnabled() {
+    assertThatThrownBy(
+            () ->
+                SpecConfigLoader.loadConfig(
+                    "minimal", builder -> builder.eip8321ForkEpoch(UInt64.ONE)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("EIP8321_FORK_VERSION");
+  }
+
+  @Test
+  void shouldReadEipConfigurationOverrides() {
+    final SpecConfigAndParent<? extends SpecConfig> config =
+        SpecConfigLoader.loadConfig(
+            "minimal",
+            builder -> {},
+            Map.of(
+                "EIP8321_FORK_EPOCH", "1",
+                "EIP8321_FORK_VERSION", "0xe8321038",
+                "COMMITMENT_REGISTRATION_DELAY", "3",
+                "MAX_RANDAO_COMMITMENT_REGISTRATIONS", "128"));
+    final SpecConfigEip8321 eip = SpecConfigEip8321.required(config.specConfig());
+    assertThat(eip.getEip8321ForkVersion()).isEqualTo(Bytes4.fromHexString("0xe8321038"));
+    assertThat(eip.getEip8321ForkEpoch()).isEqualTo(UInt64.ONE);
+    assertThat(eip.getCommitmentRegistrationDelay()).isEqualTo(UInt64.valueOf(3));
+    assertThat(eip.getMaxRandaoCommitmentRegistrations()).isEqualTo(128);
+  }
+
+  @Test
+  void shouldDefaultDisabledEipValuesToZero() {
+    final Eip8321Builder builder = new Eip8321Builder();
+    builder.validate();
+    assertThat(builder.getValidationMap().get("commitmentRegistrationDelay"))
+        .isEqualTo(UInt64.ZERO);
+    assertThat(builder.getValidationMap().get("maxRandaoCommitmentRegistrations")).isEqualTo(0);
+  }
+
+  @Test
+  void shouldPublishProgrammaticEipOverridesInsteadOfRawValues() {
+    final SpecConfigAndParent<? extends SpecConfig> config =
+        SpecConfigLoader.loadConfig(
+            "minimal",
+            builder ->
+                builder
+                    .rawConfig(
+                        Map.of(
+                            "COMMITMENT_REGISTRATION_DELAY", "3",
+                            "MAX_RANDAO_COMMITMENT_REGISTRATIONS", "128"))
+                    .eip8321ForkEpoch(UInt64.ONE)
+                    .eip8321ForkVersion(Bytes4.fromHexString("0xe8321038"))
+                    .eip8321Builder(
+                        eip ->
+                            eip.commitmentRegistrationDelay(UInt64.valueOf(4))
+                                .maxRandaoCommitmentRegistrations(64)));
+    final SpecConfigEip8321 eip = SpecConfigEip8321.required(config.specConfig());
+    assertThat(eip.getCommitmentRegistrationDelay()).isEqualTo(UInt64.valueOf(4));
+    assertThat(eip.getMaxRandaoCommitmentRegistrations()).isEqualTo(64);
+    assertThat(eip.getRawConfig().get("COMMITMENT_REGISTRATION_DELAY"))
+        .isEqualTo(UInt64.valueOf(4));
+    assertThat(eip.getRawConfig().get("MAX_RANDAO_COMMITMENT_REGISTRATIONS")).isEqualTo(64);
+  }
+
+  @Test
+  void shouldRejectNegativeRegistrationMaximum() {
+    assertThatThrownBy(
+            () ->
+                SpecConfigLoader.loadConfig(
+                    "minimal",
+                    builder ->
+                        builder
+                            .eip8321ForkEpoch(UInt64.ONE)
+                            .eip8321ForkVersion(Bytes4.fromHexString("0xe8321038"))
+                            .eip8321Builder(
+                                eip ->
+                                    eip.commitmentRegistrationDelay(UInt64.valueOf(3))
+                                        .maxRandaoCommitmentRegistrations(-1))))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("MAX_RANDAO_COMMITMENT_REGISTRATIONS");
   }
 
   private Spec getSpec(final Consumer<SpecConfigBuilder> consumer) {

@@ -47,7 +47,12 @@ public class SpecFactory {
 
   public static Spec create(final SpecConfigAndParent<? extends SpecConfig> config) {
     final SpecConfig specConfig = config.specConfig();
-    if (!specConfig.getHezeForkEpoch().equals(FAR_FUTURE_EPOCH)) {
+    if (!specConfig.getEip8321ForkEpoch().equals(FAR_FUTURE_EPOCH)) {
+      if (!specConfig.getHezeForkEpoch().equals(FAR_FUTURE_EPOCH)) {
+        throw new IllegalArgumentException("Heze and EIP-8321 cannot both be enabled");
+      }
+      throw new UnsupportedOperationException("EIP-8321 spec construction requires M2");
+    } else if (!specConfig.getHezeForkEpoch().equals(FAR_FUTURE_EPOCH)) {
       return Spec.create(config, HEZE);
     } else if (!specConfig.getGloasForkEpoch().equals(FAR_FUTURE_EPOCH)) {
       return Spec.create(config, GLOAS);

@@ -96,6 +96,16 @@ class SpecTest {
   }
 
   @Test
+  void isMilestoneActivationEpoch_shouldNotTreatSiblingAsAncestor() {
+    final Spec hezeSpec = TestSpecFactory.createMinimalWithHezeForkEpoch(UInt64.ONE);
+
+    assertThat(hezeSpec.isMilestoneActivationEpoch(SpecMilestone.HEZE, UInt64.ONE)).isTrue();
+    assertThat(hezeSpec.isMilestoneActivationEpoch(SpecMilestone.EIP8321, UInt64.ONE)).isFalse();
+    assertThat(hezeSpec.isMilestoneActivationEpoch(SpecMilestone.GLOAS, UInt64.ZERO)).isTrue();
+    assertThat(hezeSpec.isMilestoneActivationEpoch(SpecMilestone.GLOAS, UInt64.ONE)).isFalse();
+  }
+
+  @Test
   void isTimeReached_shouldReturnFalseWhenTimeNotReached() {
     final UInt64 currentTimeMillis = UInt64.valueOf(1_000);
 
