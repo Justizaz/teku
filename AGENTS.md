@@ -415,3 +415,13 @@ After building with `./gradlew installDist`, run:
 ```bash
 ./build/install/teku/bin/teku --help
 ```
+
+## EIP-8321 Feature Fork
+
+- Implement EIP-8321 as a feature fork directly based on Gloas, not Heze, following the upstream Teku default-branch architecture. The prior Heze/BLAKE3 implementation is a reference for reusable lifecycle logic, not an architecture to copy blindly. Preserve existing Heze functionality and configurations; this does not make EIP-8321 a child of Heze. Resolve the fork scheduling architecture before implementation rather than assuming a model.
+- Use Ethereum Keccak-256 for EIP-8321 chain and accumulator hashing, not SHA-2, BLAKE3, or FIPS SHA3-256. This requirement supersedes the earlier SHA-2 plan and the BLAKE3 choice in `docs/eip-8321/EIP-8321.md`. Follow the draft for all other EIP-8321 protocol behavior unless explicitly superseded or separately agreed.
+- Treat chain-link hashing and RANDAO accumulator hashing as distinct operations; do not assume their inputs or domain separation are interchangeable. Never globally replace unrelated hashes. Preserve existing SSZ hashing, BLS signing domains, and legacy BLS RANDAO behavior unless explicitly directed otherwise.
+- Preserve all applicable Gloas state fields during upgrade and implement the agreed SSZ field order, types, limits, serialization and tree roots. Verify schema registration and fork scheduling without breaking Heze.
+- Generate test vectors independently of Teku using a separate Ethereum Keccak implementation; cross-check known answers, retain generator and inputs, and do not manually alter generated outputs. Cover encodings, chain links, mix updates, invalid inputs and SSZ roots.
+- Add and run relevant unit, integration, regression and reference tests, including fork transition, legacy behavior, registration and activation. Test interoperability in Kurtosis with a separate consensus client implementing the same Keccak variant and matching fork parameters. Report unavailable tests or partners as blockers; never claim tests passed without running them.
+- Treat unconfirmed protocol details as open decisions, not facts inferred from the draft or existing scaffold. Record disagreements and obtain confirmation before implementing them; see `docs/eip-8321/IMPLEMENTATION-DECISIONS.md`.
