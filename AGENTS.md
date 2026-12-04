@@ -94,6 +94,7 @@ graph TB
         SC --> SS[StorageService]
         SC --> ELS[ExecutionLayerService]
         SC --> BCS[BeaconChainService]
+        SC --> PCS[PowchainService]
         SC --> VCS[ValidatorClientService]
         SC --> TS[TimerService]
     end
@@ -126,6 +127,7 @@ graph TB
     subgraph "External Integration"
         ELM --> EL[Execution Layer Client<br/>Geth/Nethermind/Besu]
         ELM --> Builder[MEV-Boost Builder]
+        PCS --> ETH1[Ethereum PoW Chain<br/>Deposit Contract]
     end
 
     subgraph "Event Channels (Event-Driven Communication)"
@@ -133,6 +135,7 @@ graph TB
         BCS -.VoteUpdateChannel.-> PA
         BCS -.CombinedStorageChannel.-> Storage
         ELS -.ExecutionClientEventsChannel.-> BCS
+        PCS -.Eth1EventsChannel.-> BCS
     end
 
     subgraph "Infrastructure Layer"
@@ -230,6 +233,7 @@ ServiceController
 ├─ StorageService (database and state storage)
 ├─ ExecutionLayerService (Execution Layer integration)
 ├─ BeaconChainService (consensus layer processing)
+├─ PowchainService (PoW chain monitoring for deposits)
 ├─ ValidatorClientService (validator duties)
 └─ TimerService (slot timing)
 ```
@@ -237,13 +241,13 @@ ServiceController
 ### Key Modules
 
 **ethereum/spec** - Core consensus specification implementation
-- Organized by milestones: PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU, GLOAS, HEZE
+- Organized by milestones: PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, FULU, GLOAS
 - `Spec.java` provides unified API across all forks
 - `SpecVersion.java` encapsulates version-specific operations
 - `ForkSchedule.java` determines which fork rules apply at each epoch
 
 **beacon/** - Beacon chain functionality
-- `beacon:pow` - Eth1 data cache period helper
+- `beacon:pow` - Proof-of-Work chain interaction
 - `beacon:sync` - Block synchronization logic
 - `beacon:validator` - Validator-specific beacon operations
 
@@ -258,7 +262,7 @@ ServiceController
 - Supports Web3j and REST transport layers
 
 **storage/** - Database and state management
-- Multiple storage modes: ARCHIVE, PRUNE, MINIMAL
+- Multiple storage modes: ARCHIVE, PRUNE_ANCIENT_STATES, PRUNE_HOT_STATES
 - Supports RocksDB and LevelDB backends
 - `storage:protoarray` implements fork choice algorithm
 - `storage:archive` handles historical data (blobs, etc.)
@@ -320,7 +324,7 @@ The codebase supports multiple Ethereum consensus forks. Each milestone has:
 Teku integrates with Execution Layer clients (Geth, Nethermind, Besu, etc.) via:
 - **Engine API**: newPayload, forkchoiceUpdated, getPayload
 - **Builder API**: MEV-Boost integration for block building
-- **Web3 API**: `eth_getBlockByHash` / `eth_getBlockByNumber` for execution block lookups
+- **Web3 API**: eth_* methods for legacy PoW monitoring
 
 The `ExecutionLayerManager` abstracts these interactions and handles fallback/retry logic.
 
@@ -338,8 +342,8 @@ Each module has its own test suite under `src/test/java` and test fixtures under
 
 - **Coding style**: Google Java conventions (enforced by Spotless)
 - **Imports**: Always use proper import statements instead of fully qualified class names in code
-  - Good: `import tech.pegasys.teku.spec.logic.common.util.DataColumnSidecarUtil; ... DataColumnSidecarUtil helper = ...`
-  - Bad: `tech.pegasys.teku.spec.logic.common.util.DataColumnSidecarUtil helper = ...`
+  - Good: `import tech.pegasys.teku.spec.logic.common.util.DataColumnSidecarValidationHelper; ... DataColumnSidecarValidationHelper helper = ...`
+  - Bad: `tech.pegasys.teku.spec.logic.common.util.DataColumnSidecarValidationHelper helper = ...`
 - **Async operations**: Use `SafeFuture` and `AsyncRunner` instead of raw CompletableFuture. Never use `.join()` or `.get()` to block on futures — these block threads and defeat the purpose of async programming. Instead, compose futures using `thenApply`, `thenCompose`, `thenCombine`, `thenComposeCombined`, etc.
 - **Immutability**: Prefer immutable data structures (record types, SszData implementations)
 - **Final variables**: Declare method parameters and local variables as `final`. Declare fields as `final` unless they are intentionally mutable or populated by serialization frameworks.
@@ -374,7 +378,7 @@ When implementing features that vary across Ethereum consensus forks:
 
 ## Important Files
 
-- `settings.gradle` - Defines all submodules
+- `settings.gradle` - Defines all 75+ submodules
 - `build.gradle` - Root build configuration, dependency management
 - `CONTRIBUTING.md` - Contribution guidelines and CLA process
 - `ethereum/spec/src/main/java/tech/pegasys/teku/spec/Spec.java` - Main consensus spec API
@@ -402,7 +406,7 @@ Circular dependencies are prevented by build-time dependency checks (DepCheckPlu
 
 ## Agent Behaviour Rules
 
-- **No git actions without explicit instruction.** Never run `git commit`, `git commit --amend`, or `git push` unless the user explicitly asks. Stage changes and stop — let the user decide when to commit.
+- **Preserve user changes.** Do not stage, commit, amend or push unless explicitly requested. Never use destructive Git operations without explicit authorization.
 - **No co-author lines.** Do not add `Co-Authored-By:` trailers to commit messages.
 
 ## Running Teku Locally
@@ -411,3 +415,14 @@ After building with `./gradlew installDist`, run:
 ```bash
 ./build/install/teku/bin/teku --help
 ```
+
+## EIP-8321 Feature Fork
+
+- This is a fresh upstream-based checkout; the historical Heze/BLAKE3 implementation at `e78fc07bf75585bf74baa5219069ff17e4d268a6` is a behavioral reference, not the architectural base. Use current upstream APIs and architecture rather than old source paths, and preserve historical EIP-8321 behavior wherever compatible with the approved decisions. Keep implementation tasks small and focused.
+- EIP-8321 is a direct Gloas successor, mutually exclusive with Heze: support Gloas alone, Gloas → Heze and Gloas → EIP-8321; reject configurations enabling both successors. Preserve Heze functionality and configurations. Resolve the selected-path scheduling engineering before implementation.
+- Use Ethereum Keccak-256, not SHA-2 or FIPS SHA3-256: chain links hash `ASCII("HASH_CHAIN_RANDAO") || 32-byte reveal` (49 bytes), while mix updates hash `32-byte old_mix || 32-byte reveal` (64 bytes). These are distinct operations. Preserve unrelated SSZ hashing, BLS signing domains and the legacy BLS RANDAO SHA-256/XOR path.
+- Append to the Gloas state position 46 `randao_commitments` (ProgressiveList of Bytes32, maximum `VALIDATOR_REGISTRY_LIMIT`) and position 47 `pending_randao_commitments` (ProgressiveList of PendingRandaoCommitment, no explicit SSZ maximum). Append to the Gloas block body position 13 `hash_chain_reveal` (Bytes32) and position 14 `randao_commitment_registrations` (ProgressiveList of SignedRandaoCommitmentRegistration, maximum `MAX_RANDAO_COMMITMENT_REGISTRATIONS`). Configured-limit progressive lists are not ordinary bounded lists.
+- Preserve every applicable Gloas state field during upgrade, including `deposit_requests_start_index` and its unset sentinel. Initialize one zero commitment per existing validator and an empty pending list; maintain validator-index alignment as the registry grows. Verify serialization, tree roots, schema registration, transition caches and fork scheduling without breaking Heze.
+- Generate test vectors independently of Teku using a separate Ethereum Keccak implementation; cross-check known answers, retain generator and inputs, and do not manually alter generated outputs. Cover encodings, chain links, mix updates, invalid inputs and SSZ roots.
+- Add and run relevant unit, integration, regression and reference tests, including fork transition, legacy behavior, registration and activation. Test interoperability in Kurtosis with a separate consensus client implementing the same Keccak variant and matching fork parameters. Report unavailable tests or partners as blockers; never claim tests passed without running them.
+- The decisions in `docs/eip-8321/IMPLEMENTATION-DECISIONS.md` are approved requirements, not questions to repeatedly reconsider. Treat genuinely unconfirmed protocol details as open rather than inferring them from the draft; record disagreements and obtain confirmation before implementing them.
