@@ -162,6 +162,7 @@ public class SpecConfigPhase0 implements SpecConfig {
   private final Bytes4 hezeForkVersion;
   private final UInt64 hezeForkEpoch;
 
+  // eip8321 fork
   private final Bytes4 eip8321ForkVersion;
   private final UInt64 eip8321ForkEpoch;
 

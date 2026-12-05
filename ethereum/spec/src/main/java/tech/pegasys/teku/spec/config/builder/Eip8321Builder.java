@@ -27,20 +27,24 @@ import tech.pegasys.teku.spec.config.SpecConfigGloas;
 
 public class Eip8321Builder extends BaseForkBuilder
     implements ForkConfigBuilder<SpecConfigGloas, SpecConfigEip8321> {
+  // Eip-8321 preset
   private UInt64 commitmentRegistrationDelay;
   private Integer maxRandaoCommitmentRegistrations;
 
   @Override
   public SpecConfigAndParent<SpecConfigEip8321> build(
-      final SpecConfigAndParent<SpecConfigGloas> parent) {
+      final SpecConfigAndParent<SpecConfigGloas> specConfigAndParent) {
     return SpecConfigAndParent.of(
         new SpecConfigEip8321Impl(
-            parent.specConfig(), commitmentRegistrationDelay, maxRandaoCommitmentRegistrations),
-        parent);
+            specConfigAndParent.specConfig(),
+            commitmentRegistrationDelay,
+            maxRandaoCommitmentRegistrations),
+        specConfigAndParent);
   }
 
-  public Eip8321Builder commitmentRegistrationDelay(final UInt64 value) {
-    this.commitmentRegistrationDelay = checkNotNull(value);
+  public Eip8321Builder commitmentRegistrationDelay(final UInt64 commitmentRegistrationDelay) {
+    checkNotNull(commitmentRegistrationDelay);
+    this.commitmentRegistrationDelay = commitmentRegistrationDelay;
     return this;
   }
 
@@ -48,8 +52,9 @@ public class Eip8321Builder extends BaseForkBuilder
     return commitmentRegistrationDelay;
   }
 
-  public Eip8321Builder maxRandaoCommitmentRegistrations(final Integer value) {
-    this.maxRandaoCommitmentRegistrations = checkNotNull(value);
+  public Eip8321Builder maxRandaoCommitmentRegistrations(final Integer maxRandaoCommitmentRegistrations) {
+    checkNotNull(maxRandaoCommitmentRegistrations);
+    this.maxRandaoCommitmentRegistrations = maxRandaoCommitmentRegistrations;
     return this;
   }
 

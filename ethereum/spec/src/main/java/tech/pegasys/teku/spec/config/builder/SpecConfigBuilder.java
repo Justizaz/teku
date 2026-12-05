@@ -762,12 +762,14 @@ public class SpecConfigBuilder {
   }
 
   public SpecConfigBuilder eip8321ForkVersion(final Bytes4 eip8321ForkVersion) {
-    this.eip8321ForkVersion = checkNotNull(eip8321ForkVersion);
+    checkNotNull(eip8321ForkVersion);
+    this.eip8321ForkVersion = eip8321ForkVersion;
     return this;
   }
 
   public SpecConfigBuilder eip8321ForkEpoch(final UInt64 eip8321ForkEpoch) {
-    this.eip8321ForkEpoch = checkNotNull(eip8321ForkEpoch);
+    checkNotNull(eip8321ForkEpoch);
+    this.eip8321ForkEpoch = eip8321ForkEpoch;
     return this;
   }
 

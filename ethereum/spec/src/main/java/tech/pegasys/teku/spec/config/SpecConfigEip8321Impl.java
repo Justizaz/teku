@@ -14,6 +14,8 @@
 package tech.pegasys.teku.spec.config;
 
 import java.util.Objects;
+import java.util.Optional;
+
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.SpecMilestone;
 
@@ -46,6 +48,11 @@ public class SpecConfigEip8321Impl extends DelegatingSpecConfigGloas implements 
   }
 
   @Override
+  public Optional<SpecConfigEip8321> toVersionEip8321() {
+    return Optional.of(this);
+  }
+
+  @Override
   public boolean equals(final Object o) {
     if (o == null || getClass() != o.getClass() || !super.equals(o)) {
       return false;
@@ -58,6 +65,8 @@ public class SpecConfigEip8321Impl extends DelegatingSpecConfigGloas implements 
   @Override
   public int hashCode() {
     return Objects.hash(
-        super.hashCode(), commitmentRegistrationDelay, maxRandaoCommitmentRegistrations);
+        super.hashCode(),
+        commitmentRegistrationDelay,
+        maxRandaoCommitmentRegistrations);
   }
 }

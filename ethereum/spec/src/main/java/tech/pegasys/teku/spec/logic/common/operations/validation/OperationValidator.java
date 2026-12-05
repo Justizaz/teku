@@ -14,10 +14,12 @@
 package tech.pegasys.teku.spec.logic.common.operations.validation;
 
 import java.util.Optional;
+
 import tech.pegasys.teku.spec.datastructures.operations.AttestationData;
 import tech.pegasys.teku.spec.datastructures.operations.AttesterSlashing;
 import tech.pegasys.teku.spec.datastructures.operations.BlsToExecutionChange;
 import tech.pegasys.teku.spec.datastructures.operations.ProposerSlashing;
+import tech.pegasys.teku.spec.datastructures.operations.RandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.SignedVoluntaryExit;
 import tech.pegasys.teku.spec.datastructures.state.Fork;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
@@ -50,4 +52,11 @@ public interface OperationValidator {
 
   Optional<OperationInvalidReason> validateBlsToExecutionChange(
       Fork fork, BeaconState state, BlsToExecutionChange blsToExecutionChange);
+
+  default Optional<OperationInvalidReason> validateRandaoCommitmentRegistration(
+      final Fork fork,
+      final BeaconState state,
+      final RandaoCommitmentRegistration randaoCommitmentRegistration) {
+    return Optional.of(() -> "Randao commitment registrations are not valid before EIP-8321 fork");
+  }
 }
