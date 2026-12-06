@@ -138,6 +138,7 @@ public abstract class AbstractEpochProcessor implements EpochProcessor {
     processEffectiveBalanceUpdates(state, validatorStatuses.getStatuses());
     processSlashingsReset(state);
     processRandaoMixesReset(state);
+    processPendingRandaoCommitments(state);
     processHistoricalRootsUpdate(state);
     processHistoricalSummariesUpdate(state);
     processParticipationUpdates(state);
@@ -568,6 +569,11 @@ public abstract class AbstractEpochProcessor implements EpochProcessor {
     state
         .getRandaoMixes()
         .setElement(randaoIndex, beaconStateAccessors.getRandaoMix(state, currentEpoch));
+  }
+
+  @Override
+  public void processPendingRandaoCommitments(final MutableBeaconState state) {
+    // Default implementation does nothing
   }
 
   @Override

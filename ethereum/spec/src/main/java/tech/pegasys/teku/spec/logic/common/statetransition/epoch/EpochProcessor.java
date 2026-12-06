@@ -95,6 +95,8 @@ public interface EpochProcessor {
 
   void processRandaoMixesReset(MutableBeaconState state);
 
+  void processPendingRandaoCommitments(MutableBeaconState state);
+
   void processHistoricalRootsUpdate(MutableBeaconState state);
 
   void processHistoricalSummariesUpdate(MutableBeaconState state);

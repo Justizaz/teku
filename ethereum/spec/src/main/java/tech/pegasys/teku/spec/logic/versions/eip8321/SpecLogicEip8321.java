@@ -20,11 +20,14 @@ import tech.pegasys.teku.spec.logic.common.util.ValidatorsUtil;
 import tech.pegasys.teku.spec.logic.common.withdrawals.WithdrawalsHelpers;
 import tech.pegasys.teku.spec.logic.versions.altair.statetransition.epoch.ValidatorStatusFactoryAltair;
 import tech.pegasys.teku.spec.logic.versions.bellatrix.helpers.BellatrixTransitionHelpers;
+import tech.pegasys.teku.spec.logic.versions.eip8321.block.BlockProcessorEip8321;
 import tech.pegasys.teku.spec.logic.versions.eip8321.forktransition.Eip8321StateUpgrade;
 import tech.pegasys.teku.spec.logic.versions.eip8321.helpers.BeaconStateMutatorsEip8321;
 import tech.pegasys.teku.spec.logic.versions.eip8321.operations.validation.OperationValidatorEip8321;
+import tech.pegasys.teku.spec.logic.versions.eip8321.statetransition.epoch.EpochProcessorEip8321;
 import tech.pegasys.teku.spec.logic.versions.electra.operations.validation.VoluntaryExitValidatorElectra;
 import tech.pegasys.teku.spec.logic.versions.fulu.util.BlindBlockUtilFulu;
+import tech.pegasys.teku.spec.logic.versions.fulu.util.BlockProposalUtilFulu;
 import tech.pegasys.teku.spec.logic.versions.gloas.block.BlockProcessorGloas;
 import tech.pegasys.teku.spec.logic.versions.gloas.execution.ExecutionPayloadVerifierGloas;
 import tech.pegasys.teku.spec.logic.versions.gloas.execution.ExecutionRequestsProcessorGloas;
@@ -36,6 +39,9 @@ import tech.pegasys.teku.spec.logic.versions.gloas.operations.OperationSignature
 import tech.pegasys.teku.spec.logic.versions.gloas.operations.validation.AttestationDataValidatorGloas;
 import tech.pegasys.teku.spec.logic.versions.gloas.statetransition.epoch.EpochProcessorGloas;
 import tech.pegasys.teku.spec.logic.versions.gloas.util.AttestationUtilGloas;
+import tech.pegasys.teku.spec.logic.versions.gloas.util.DataColumnSidecarUtilGloas;
+import tech.pegasys.teku.spec.logic.versions.gloas.util.ForkChoiceUtilGloas;
+import tech.pegasys.teku.spec.logic.versions.gloas.util.ProposerPreferencesUtilGloas;
 import tech.pegasys.teku.spec.logic.versions.gloas.util.ValidatorsUtilGloas;
 import tech.pegasys.teku.spec.logic.versions.gloas.weaksubjectivity.WeakSubjectivityCalculatorGloas;
 import tech.pegasys.teku.spec.logic.versions.gloas.withdrawals.WithdrawalsHelpersGloas;
@@ -54,7 +60,6 @@ public class SpecLogicEip8321 extends AbstractSpecLogic {
     private final Optional<DataColumnSidecarUtil> dataColumnSidecarUtil;
     private final ProposerPreferencesUtil proposerPreferencesUtil;
 
-    @SuppressWarnings("UnusedMethod")
     private SpecLogicEip8321(
         final PredicatesGloas predicates,
         final MiscHelpersGloas miscHelpers,
@@ -157,9 +162,113 @@ public class SpecLogicEip8321 extends AbstractSpecLogic {
                 predicates,
                 miscHelpers,
                 beaconStateAccessors);
+        final EpochProcessorEip8321 epochProcessor =
+            new EpochProcessorEip8321(
+                config,
+                miscHelpers,
+                beaconStateAccessors,
+                beaconStateMutators,
+                validatorsUtil,
+                beaconStateUtil,
+                validatorStatusFactory,
+                schemaDefinitions,
+                timeProvider);
+        final SyncCommitteeUtil syncCommitteeUtil =
+            new SyncCommitteeUtil(
+                beaconStateAccessors, validatorsUtil, config, miscHelpers, schemaDefinitions);
+        final LightClientUtil lightClientUtil =
+            new LightClientUtil(
+                beaconStateAccessors, syncCommitteeUtil, schemaDefinitions, miscHelpers, config);
+        final ExecutionRequestsDataCodec executionRequestsDataCodec =
+            new ExecutionRequestsDataCodec(schemaDefinitions.getExecutionRequestsSchema());
+        final WithdrawalsHelpersGloas withdrawalsHelpers =
+            new WithdrawalsHelpersGloas(
+                schemaDefinitions, miscHelpers, config, predicates, beaconStateMutators);
+        final ExecutionRequestsProcessorGloas executionRequestsProcessor =
+            new ExecutionRequestsProcessorGloas(
+                schemaDefinitions,
+                miscHelpers,
+                config,
+                predicates,
+                validatorsUtil,
+                beaconStateMutators,
+                beaconStateAccessors);
+        final BlockProcessorEip8321 blockProcessor =
+            new BlockProcessorEip8321(
+                config,
+                predicates,
+                miscHelpers,
+                syncCommitteeUtil,
+                beaconStateAccessors,
+                beaconStateMutators,
+                operationSignatureVerifier,
+                beaconStateUtil,
+                attestationUtil,
+                validatorsUtil,
+                operationValidator,
+                schemaDefinitions,
+                withdrawalsHelpers,
+                executionRequestsDataCodec,
+                executionRequestsProcessor);
+        final ExecutionPayloadVerifierGloas executionPayloadVerifier =
+            new ExecutionPayloadVerifierGloas(
+                miscHelpers, beaconStateAccessors, executionRequestsDataCodec);
+        final ForkChoiceUtil forkChoiceUtil =
+            new ForkChoiceUtilGloas(
+                config,
+                beaconStateAccessors,
+                beaconStateMutators,
+                epochProcessor,
+                attestationUtil,
+                miscHelpers,
+                withdrawalsHelpers,
+                blockProcessor);
+        final BlockProposalUtil blockProposalUtil =
+            new BlockProposalUtilFulu(schemaDefinitions, blockProcessor, config.getFuluForkEpoch());
 
+        final BlindBlockUtilFulu blindBlockUtil = new BlindBlockUtilFulu(schemaDefinitions);
 
-        return null;
+        final ExecutionPayloadProposalUtil executionPayloadProposalUtil =
+            new ExecutionPayloadProposalUtil(schemaDefinitions);
+
+        // State upgrade
+        final Eip8321StateUpgrade stateUpgrade =
+            new Eip8321StateUpgrade(config, schemaDefinitions, beaconStateAccessors);
+
+        // Data column sidecar util
+        final DataColumnSidecarUtil dataColumnSidecarUtil = new DataColumnSidecarUtilGloas(miscHelpers);
+
+        // Proposer preferences util (introduced in Gloas)
+        final ProposerPreferencesUtil proposerPreferencesUtil =
+            new ProposerPreferencesUtilGloas(schemaDefinitions);
+
+        return new SpecLogicEip8321(
+            predicates,
+            miscHelpers,
+            beaconStateAccessors,
+            beaconStateMutators,
+            operationSignatureVerifier,
+            weakSubjectivityCalculator,
+            validatorsUtil,
+            beaconStateUtil,
+            attestationUtil,
+            operationValidator,
+            validatorStatusFactory,
+            epochProcessor,
+            withdrawalsHelpers,
+            executionRequestsProcessor,
+            executionRequestsDataCodec,
+            blockProcessor,
+            executionPayloadVerifier,
+            forkChoiceUtil,
+            blockProposalUtil,
+            blindBlockUtil,
+            syncCommitteeUtil,
+            lightClientUtil,
+            executionPayloadProposalUtil,
+            stateUpgrade,
+            dataColumnSidecarUtil,
+            proposerPreferencesUtil);
     }
 
     @Override

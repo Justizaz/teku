@@ -17,6 +17,7 @@ import static tech.pegasys.teku.spec.SpecMilestone.ALTAIR;
 import static tech.pegasys.teku.spec.SpecMilestone.BELLATRIX;
 import static tech.pegasys.teku.spec.SpecMilestone.CAPELLA;
 import static tech.pegasys.teku.spec.SpecMilestone.DENEB;
+import static tech.pegasys.teku.spec.SpecMilestone.EIP8321;
 import static tech.pegasys.teku.spec.SpecMilestone.ELECTRA;
 import static tech.pegasys.teku.spec.SpecMilestone.FULU;
 import static tech.pegasys.teku.spec.SpecMilestone.GLOAS;
@@ -51,7 +52,7 @@ public class SpecFactory {
       if (!specConfig.getHezeForkEpoch().equals(FAR_FUTURE_EPOCH)) {
         throw new IllegalArgumentException("Heze and EIP-8321 cannot both be enabled");
       }
-      throw new UnsupportedOperationException("EIP-8321 spec construction requires M2");
+      return Spec.create(config, EIP8321);
     } else if (!specConfig.getHezeForkEpoch().equals(FAR_FUTURE_EPOCH)) {
       return Spec.create(config, HEZE);
     } else if (!specConfig.getGloasForkEpoch().equals(FAR_FUTURE_EPOCH)) {
