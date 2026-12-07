@@ -147,7 +147,7 @@ public abstract class Eth2ReferenceTestCase {
 
     if (testExecutor == null
         || (TestFork.EIP8321.equals(testDefinition.getFork())
-            && testExecutor == TestExecutor.IGNORE_TESTS)) {
+            && TestExecutor.IGNORE_TESTS.equals(testExecutor))) {
       return Assertions.fail("Unsupported test type " + testDefinition.getTestType());
     }
     return testExecutor;
