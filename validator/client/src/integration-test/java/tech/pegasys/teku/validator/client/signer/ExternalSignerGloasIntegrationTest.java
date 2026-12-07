@@ -21,11 +21,15 @@ import static tech.pegasys.teku.validator.client.signer.ExternalSignerTestUtil.v
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
 import java.util.Map;
+import org.apache.tuweni.bytes.Bytes32;
 import org.junit.jupiter.api.Test;
 import org.mockserver.model.HttpRequest;
 import tech.pegasys.teku.bls.BLSSignature;
+import tech.pegasys.teku.infrastructure.async.SafeFuture;
 import tech.pegasys.teku.infrastructure.ssz.SszData;
+import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.Spec;
 import tech.pegasys.teku.spec.TestSpecFactory;
 import tech.pegasys.teku.spec.datastructures.builder.versions.gloas.BuilderRequestAuth;
@@ -33,6 +37,7 @@ import tech.pegasys.teku.spec.datastructures.epbs.versions.gloas.ExecutionPayloa
 import tech.pegasys.teku.spec.datastructures.epbs.versions.gloas.ExecutionPayloadEnvelope;
 import tech.pegasys.teku.spec.datastructures.epbs.versions.gloas.PayloadAttestationData;
 import tech.pegasys.teku.spec.datastructures.epbs.versions.gloas.ProposerPreferences;
+import tech.pegasys.teku.spec.datastructures.operations.RandaoCommitmentRegistration;
 import tech.pegasys.teku.validator.api.signer.SignType;
 import tech.pegasys.teku.validator.api.signer.VersionedWrapper;
 
@@ -170,6 +175,48 @@ public class ExternalSignerGloasIntegrationTest extends AbstractExternalSignerIn
         getSpec().getGenesisSchemaDefinitions());
     validateMetrics(metricsSystem, 1, 0, 0);
     verifyVersionedPayload("builder_request_auth", "slot", builderRequestAuth.getSlot().toString());
+  }
+
+  @Test
+  void shouldSignRandaoCommitmentRegistration() throws Exception {
+    final Bytes32 genesisRoot = dataStructureUtil.randomBytes32();
+    final RandaoCommitmentRegistration registration =
+        new RandaoCommitmentRegistration(UInt64.valueOf(42), dataStructureUtil.randomBytes32());
+    final BLSSignature signature = dataStructureUtil.randomSignature();
+    client.when(request()).respond(response().withBody(signature.toString()));
+
+    final SafeFuture<BLSSignature> result =
+        externalSigner.signRandaoCommitmentRegistration(registration, genesisRoot);
+    assertThat(result).succeedsWithin(Duration.ofSeconds(5)).isEqualTo(signature);
+
+    final HttpRequest[] requests = client.retrieveRecordedRequests(request());
+    assertThat(requests).hasSize(1);
+    final JsonNode body = OBJECT_MAPPER.readTree(requests[0].getBodyAsString());
+    assertThat(body.get("type").asText()).isEqualTo("RANDAO_COMMITMENT_REGISTRATION");
+    assertThat(body.get("signingRoot").asText())
+        .isEqualTo(
+            signingRootUtil
+                .signingRootForRandaoCommitmentRegistration(registration, genesisRoot)
+                .toHexString());
+    assertThat(body.get("genesis_validators_root").asText()).isEqualTo(genesisRoot.toHexString());
+    assertThat(body.get("randao_commitment_registration").get("validator_index").asText())
+        .isEqualTo("42");
+    assertThat(body.get("randao_commitment_registration").get("commitment").asText())
+        .isEqualTo(registration.getCommitment().toHexString());
+    assertThat(body.has("fork_info")).isFalse();
+    validateMetrics(metricsSystem, 1, 0, 0);
+  }
+
+  @Test
+  void shouldPropagateRandaoCommitmentRegistrationRejection() {
+    client.when(request()).respond(response().withStatusCode(412));
+    final RandaoCommitmentRegistration registration =
+        new RandaoCommitmentRegistration(UInt64.ONE, dataStructureUtil.randomBytes32());
+
+    final SafeFuture<BLSSignature> result =
+        externalSigner.signRandaoCommitmentRegistration(registration, Bytes32.ZERO);
+    assertThat(result).failsWithin(Duration.ofSeconds(5));
+    validateMetrics(metricsSystem, 0, 1, 0);
   }
 
   private <T extends SszData> VersionedWrapper<T> versioned(final T data) {
