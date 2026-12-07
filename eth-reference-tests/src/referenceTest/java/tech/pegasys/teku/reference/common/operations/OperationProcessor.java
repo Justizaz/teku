@@ -32,12 +32,19 @@ import tech.pegasys.teku.spec.datastructures.operations.AttesterSlashing;
 import tech.pegasys.teku.spec.datastructures.operations.Deposit;
 import tech.pegasys.teku.spec.datastructures.operations.ProposerSlashing;
 import tech.pegasys.teku.spec.datastructures.operations.SignedBlsToExecutionChange;
+import tech.pegasys.teku.spec.datastructures.operations.SignedRandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.SignedVoluntaryExit;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.MutableBeaconState;
 import tech.pegasys.teku.spec.logic.common.statetransition.exceptions.BlockProcessingException;
 import tech.pegasys.teku.spec.logic.versions.bellatrix.block.OptimisticExecutionPayloadExecutor;
 
 public interface OperationProcessor {
+
+  void processRandao(MutableBeaconState state, BeaconBlock block) throws BlockProcessingException;
+
+  void processRandaoCommitmentRegistration(
+      MutableBeaconState state, SignedRandaoCommitmentRegistration registration)
+      throws BlockProcessingException;
 
   void processAttesterSlashing(MutableBeaconState state, AttesterSlashing attesterSlashings)
       throws BlockProcessingException;
