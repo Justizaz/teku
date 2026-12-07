@@ -14,7 +14,9 @@
 package tech.pegasys.teku.validator.beaconnode;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -32,6 +34,8 @@ import tech.pegasys.teku.infrastructure.async.timed.RepeatingTaskScheduler;
 import tech.pegasys.teku.infrastructure.time.StubTimeProvider;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.Spec;
+import tech.pegasys.teku.spec.SpecMilestone;
+import tech.pegasys.teku.spec.SpecVersion;
 import tech.pegasys.teku.spec.TestSpecFactory;
 import tech.pegasys.teku.validator.api.ValidatorTimingChannel;
 
@@ -64,6 +68,43 @@ class ForkAwareTimeBasedEventAdapterTest {
     // Once we get the genesis time, we can schedule the slot events
     genesisTimeFuture.complete(UInt64.ONE);
     assertThat(asyncRunner.hasDelayedActions()).isTrue();
+  }
+
+  @Test
+  void shouldScheduleGloasEventsWhenStartingAtEip8321() {
+    final Spec gloasSpec = TestSpecFactory.createMinimalGloas();
+    final Spec spec = spy(gloasSpec);
+    final UInt64 nextSlot = UInt64.valueOf(25);
+    final SpecVersion eipVersion = spy(gloasSpec.atSlot(nextSlot));
+    doReturn(SpecMilestone.EIP8321).when(eipVersion).getMilestone();
+    doReturn(eipVersion).when(spec).atSlot(nextSlot);
+
+    final StubTimeProvider timeProvider = StubTimeProvider.withTimeInSeconds(100);
+    final StubAsyncRunner asyncRunner = new StubAsyncRunner(timeProvider);
+    final RepeatingTaskScheduler scheduler = new RepeatingTaskScheduler(asyncRunner, timeProvider);
+    final ForkAwareTimeBasedEventAdapter eventAdapter =
+        new ForkAwareTimeBasedEventAdapter(
+            genesisDataProvider, scheduler, timeProvider, validatorTimingChannel, spec);
+    final UInt64 genesisTime = timeProvider.getTimeInSeconds();
+    when(genesisDataProvider.getGenesisTime()).thenReturn(SafeFuture.completedFuture(genesisTime));
+
+    final int secondsPerSlot = gloasSpec.getGenesisSpecConfig().getSecondsPerSlot();
+    timeProvider.advanceTimeBySeconds(secondsPerSlot * 24L);
+    assertThat(eventAdapter.start()).isCompleted();
+    verifyNoInteractions(validatorTimingChannel);
+
+    for (long slot = 25; slot <= 26; slot++) {
+      timeProvider.advanceTimeByMillis(
+          gloasSpec.computeTimeMillisAtSlot(UInt64.valueOf(slot), genesisTime.times(1000))
+              .minus(timeProvider.getTimeInMillis())
+              .longValue());
+      asyncRunner.executeDueActionsRepeatedly();
+      final UInt64 currentSlot = UInt64.valueOf(slot);
+      verify(validatorTimingChannel).onSlot(currentSlot);
+      verify(validatorTimingChannel).onBlockProductionDue(currentSlot);
+      SlotEventVerifierTestUtil.verifySlotEvents(
+          gloasSpec, timeProvider, asyncRunner, validatorTimingChannel, currentSlot);
+    }
   }
 
   static Stream<Arguments> forkTransitions() {
