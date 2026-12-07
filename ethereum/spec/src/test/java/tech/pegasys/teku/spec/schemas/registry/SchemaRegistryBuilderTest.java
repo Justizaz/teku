@@ -17,12 +17,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static tech.pegasys.teku.spec.SpecMilestone.ALTAIR;
 import static tech.pegasys.teku.spec.SpecMilestone.BELLATRIX;
+import static tech.pegasys.teku.spec.SpecMilestone.EIP8321;
+import static tech.pegasys.teku.spec.SpecMilestone.GLOAS;
+import static tech.pegasys.teku.spec.SpecMilestone.HEZE;
 import static tech.pegasys.teku.spec.SpecMilestone.PHASE0;
 
 import java.util.EnumSet;
@@ -58,7 +62,15 @@ public class SchemaRegistryBuilderTest {
     builder.addProvider(mockProvider);
 
     for (final SpecMilestone milestone : SpecMilestone.values()) {
-      final SchemaRegistry registry = builder.build(milestone, specConfig);
+      final SchemaRegistry registry;
+      if (milestone == EIP8321) {
+        final SchemaRegistryBuilder siblingBuilder =
+            new SchemaRegistryBuilder(SchemaCache.createDefault());
+        siblingBuilder.addProvider(mockProvider);
+        registry = siblingBuilder.build(milestone, specConfig);
+      } else {
+        registry = builder.build(milestone, specConfig);
+      }
       if (supportedMilestones.contains(milestone)) {
         assertThat(registry.isProviderRegistered(mockProvider)).isTrue();
       } else {
@@ -66,7 +78,10 @@ public class SchemaRegistryBuilderTest {
       }
     }
 
-    verify(mockProvider, times(SpecMilestone.values().length)).getSupportedMilestones();
+    verify(
+            mockProvider,
+            times(SpecMilestone.values().length - 1 + SpecMilestone.getPathTo(EIP8321).size()))
+        .getSupportedMilestones();
   }
 
   @Test
@@ -85,6 +100,22 @@ public class SchemaRegistryBuilderTest {
 
     verify(cache).put(PHASE0, stringId, stringSchema);
     verify(cache).put(ALTAIR, stringId, stringSchema);
+  }
+
+  @Test
+  void shouldBuildEip8321FromGloasWithoutBuildingHeze() {
+    final SchemaProvider<String> provider =
+        BaseSchemaProvider.providerBuilder(stringId)
+            .withCreator(GLOAS, (r, c, n) -> "gloas")
+            .withCreator(HEZE, (r, c, n) -> "heze")
+            .build();
+    builder.addProvider(provider);
+
+    final SchemaRegistry registry = builder.build(EIP8321, specConfig);
+
+    assertThat(registry.get(stringId)).isEqualTo("gloas");
+    verify(cache, never()).put(HEZE, stringId, "heze");
+    verify(cache).put(GLOAS, stringId, "gloas");
   }
 
   @Test

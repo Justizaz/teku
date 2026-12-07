@@ -49,6 +49,25 @@ public class SchemaRegistryTest {
       new SchemaRegistry(SpecMilestone.ALTAIR, specConfig, schemaCache);
 
   @Test
+  void shouldReuseGloasSchemaRatherThanEqualHezeSibling() {
+    final TestSchema gloasSchema = new TestSchema("gloas", 2);
+    final TestSchema hezeSchema = new TestSchema("heze", 2);
+    final TestSchema eipSchema = new TestSchema("eip", 2);
+    final SchemaRegistry eipRegistry =
+        new SchemaRegistry(SpecMilestone.EIP8321, specConfig, schemaCache);
+    schemaCache.put(SpecMilestone.GLOAS, schemaId, gloasSchema);
+    schemaCache.put(SpecMilestone.HEZE, schemaId, hezeSchema);
+    when(schemaProvider.getSchemaId()).thenReturn(schemaId);
+    when(schemaProvider.getBaseMilestone(SpecMilestone.EIP8321)).thenReturn(SpecMilestone.GLOAS);
+    when(schemaProvider.getSchema(eipRegistry)).thenReturn(eipSchema);
+    eipRegistry.registerProvider(schemaProvider);
+
+    assertThat(eipRegistry.get(schemaId)).isSameAs(gloasSchema).isNotSameAs(hezeSchema);
+    assertThat(schemaCache.get(SpecMilestone.HEZE, schemaId)).isSameAs(hezeSchema);
+    assertThat(schemaCache.get(SpecMilestone.EIP8321, schemaId)).isSameAs(gloasSchema);
+  }
+
+  @Test
   void shouldGetSchemaFromCache() {
     final TestSchema cachedSchema = new TestSchema("test", 2);
     when(schemaProvider.getSchemaId()).thenReturn(schemaId);

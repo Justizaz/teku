@@ -1474,7 +1474,6 @@ public class SchemaRegistryBuilder {
     return this;
   }
 
-  @SuppressWarnings("EnumOrdinal")
   public synchronized SchemaRegistry build(
       final SpecMilestone milestone, final SpecConfig specConfig) {
 
@@ -1485,7 +1484,7 @@ public class SchemaRegistryBuilder {
           .ifPresent(previousMilestone -> build(previousMilestone, specConfig));
     } else {
       checkArgument(
-          lastBuiltSchemaRegistryMilestone.ordinal() == milestone.ordinal() - 1,
+          milestone.getPreviousMilestoneIfExists().orElse(null) == lastBuiltSchemaRegistryMilestone,
           "Build must follow the milestone ordering. Last built milestone: %s, requested milestone: %s",
           lastBuiltSchemaRegistryMilestone,
           milestone);

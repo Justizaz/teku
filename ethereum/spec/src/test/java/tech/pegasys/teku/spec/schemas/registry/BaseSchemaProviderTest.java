@@ -24,6 +24,9 @@ import static tech.pegasys.teku.spec.SpecMilestone.ALTAIR;
 import static tech.pegasys.teku.spec.SpecMilestone.BELLATRIX;
 import static tech.pegasys.teku.spec.SpecMilestone.CAPELLA;
 import static tech.pegasys.teku.spec.SpecMilestone.DENEB;
+import static tech.pegasys.teku.spec.SpecMilestone.EIP8321;
+import static tech.pegasys.teku.spec.SpecMilestone.GLOAS;
+import static tech.pegasys.teku.spec.SpecMilestone.HEZE;
 import static tech.pegasys.teku.spec.SpecMilestone.PHASE0;
 import static tech.pegasys.teku.spec.schemas.registry.BaseSchemaProvider.providerBuilder;
 
@@ -120,6 +123,31 @@ class BaseSchemaProviderTest {
 
     assertThat(provider.getSupportedMilestones())
         .containsExactly(PHASE0, ALTAIR, BELLATRIX, CAPELLA);
+  }
+
+  @Test
+  void shouldSelectCreatorsFromTheRequestedBranch() {
+    final SchemaProvider<?> provider =
+        providerBuilder(STRING_SCHEMA_ID)
+            .withCreator(GLOAS, (r, c, n) -> "gloas")
+            .withCreator(HEZE, (r, c, n) -> "heze")
+            .build();
+
+    assertThat(provider.getBaseMilestone(HEZE)).isEqualTo(HEZE);
+    assertThat(provider.getBaseMilestone(EIP8321)).isEqualTo(GLOAS);
+    when(mockRegistry.getMilestone()).thenReturn(EIP8321);
+    assertThat(provider.getSchema(mockRegistry)).isEqualTo("gloas");
+  }
+
+  @Test
+  void shouldNotSupportSiblingOfFirstCreator() {
+    final SchemaProvider<?> provider =
+        providerBuilder(STRING_SCHEMA_ID).withCreator(HEZE, (r, c, n) -> "heze").build();
+
+    assertThat(provider.getSupportedMilestones()).contains(HEZE).doesNotContain(EIP8321);
+    when(mockRegistry.getMilestone()).thenReturn(EIP8321);
+    assertThatThrownBy(() -> provider.getSchema(mockRegistry))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test

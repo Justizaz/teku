@@ -106,7 +106,9 @@ public class SchemaRegistry {
           milestone
               .getPreviousMilestoneIfExists()
               .filter(
-                  previousMilestone -> previousMilestone.isGreaterThanOrEqualTo(effectiveMilestone))
+                  previousMilestone ->
+                      previousMilestone == effectiveMilestone
+                          || previousMilestone.isDescendantOf(effectiveMilestone))
               .map(previousMilestone -> cache.get(previousMilestone, schemaId))
               .filter(previousSchema -> previousSchema.equals(createdSchema))
               .orElse(createdSchema);

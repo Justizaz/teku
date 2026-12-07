@@ -37,17 +37,16 @@ class BaseSchemaProvider<T> implements SchemaProvider<T> {
       final boolean alwaysCreateNewSchema) {
     this.schemaId = schemaId;
     this.alwaysCreateNewSchema = alwaysCreateNewSchema;
-    final List<SchemaProviderCreator<T>> creatorsList = new ArrayList<>(schemaProviderCreators);
-
-    SchemaProviderCreator<T> lastCreator = null;
-
-    for (final SpecMilestone milestone : SpecMilestone.getMilestonesUpTo(untilMilestone)) {
-      if (!creatorsList.isEmpty() && creatorsList.getFirst().baseMilestone == milestone) {
-        lastCreator = creatorsList.removeFirst();
+    for (final SpecMilestone milestone : SpecMilestone.values()) {
+      if (untilMilestone != null
+          && milestone != untilMilestone
+          && !untilMilestone.isDescendantOf(milestone)) {
+        continue;
       }
-
-      if (lastCreator != null) {
-        milestoneToSchemaCreator.put(milestone, lastCreator);
+      for (final SchemaProviderCreator<T> creator : schemaProviderCreators) {
+        if (milestone == creator.baseMilestone || milestone.isDescendantOf(creator.baseMilestone)) {
+          milestoneToSchemaCreator.put(milestone, creator);
+        }
       }
     }
   }
@@ -148,7 +147,7 @@ class BaseSchemaProvider<T> implements SchemaProvider<T> {
   static class Builder<T> {
     private final SchemaId<T> schemaId;
     final List<SchemaProviderCreator<T>> schemaProviderCreators = new ArrayList<>();
-    private SpecMilestone untilMilestone = SpecMilestone.getHighestMilestone();
+    private SpecMilestone untilMilestone;
     private boolean alwaysCreateNewSchema = false;
 
     private Builder(final SchemaId<T> schemaId) {
@@ -191,7 +190,12 @@ class BaseSchemaProvider<T> implements SchemaProvider<T> {
           !schemaProviderCreators.isEmpty(), "There should be at least 1 creator for %s", schemaId);
 
       checkArgument(
-          untilMilestone.isGreaterThanOrEqualTo(schemaProviderCreators.getLast().baseMilestone),
+          untilMilestone == null
+              || schemaProviderCreators.stream()
+                  .allMatch(
+                      creator ->
+                          untilMilestone == creator.baseMilestone
+                              || untilMilestone.isDescendantOf(creator.baseMilestone)),
           "until must be greater or equal than last creator milestone in %s",
           schemaId);
       return new BaseSchemaProvider<>(
