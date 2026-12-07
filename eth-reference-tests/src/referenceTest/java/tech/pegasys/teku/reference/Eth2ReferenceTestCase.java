@@ -135,7 +135,8 @@ public abstract class Eth2ReferenceTestCase {
           case TestFork.DENEB -> DENEB_TEST_TYPES.get(testDefinition.getTestType());
           case TestFork.ELECTRA -> ELECTRA_TEST_TYPES.get(testDefinition.getTestType());
           case TestFork.FULU -> FULU_TEST_TYPES.get(testDefinition.getTestType());
-          case TestFork.GLOAS -> GLOAS_TEST_TYPES.get(testDefinition.getTestType());
+          case TestFork.GLOAS, TestFork.HEZE, TestFork.EIP8321 ->
+              GLOAS_TEST_TYPES.get(testDefinition.getTestType());
           default -> null;
         };
 
@@ -144,7 +145,9 @@ public abstract class Eth2ReferenceTestCase {
       testExecutor = COMMON_TEST_TYPES.get(testDefinition.getTestType());
     }
 
-    if (testExecutor == null) {
+    if (testExecutor == null
+        || (TestFork.EIP8321.equals(testDefinition.getFork())
+            && testExecutor == TestExecutor.IGNORE_TESTS)) {
       return Assertions.fail("Unsupported test type " + testDefinition.getTestType());
     }
     return testExecutor;

@@ -81,7 +81,7 @@ public class ForkUpgradeTestExecutor implements TestExecutor {
               BeaconStateSchemaFulu.create(
                   previousMilestoneSpecVersion.getConfig(),
                   previousMilestoneSpecVersion.getSchemaDefinitions().getSchemaRegistry());
-          case HEZE ->
+          case HEZE, EIP8321 ->
               BeaconStateSchemaGloas.create(
                   previousMilestoneSpecVersion.getConfig(),
                   previousMilestoneSpecVersion.getSchemaDefinitions().getSchemaRegistry());

@@ -35,7 +35,9 @@ public class ReferenceTestFinder {
           TestFork.DENEB,
           TestFork.ELECTRA,
           TestFork.FULU,
-          TestFork.GLOAS);
+          TestFork.GLOAS,
+          TestFork.HEZE,
+          TestFork.EIP8321);
 
   /** Finds every reference test in the location configured by system properties. */
   @MustBeClosed

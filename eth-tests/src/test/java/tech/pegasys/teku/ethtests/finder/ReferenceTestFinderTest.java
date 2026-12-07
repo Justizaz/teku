@@ -15,6 +15,7 @@ package tech.pegasys.teku.ethtests.finder;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.groups.Tuple.tuple;
 
 import java.io.IOException;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import tech.pegasys.teku.spec.SpecMilestone;
 
 class ReferenceTestFinderTest {
 
@@ -140,6 +142,45 @@ class ReferenceTestFinderTest {
     assertThat(pyspec.getTestType()).isEqualTo("sanity/blocks");
     assertThat(pyspec.getPathFromPhaseTestDir()).isEqualTo("sanity/blocks/pyspec_tests/case_a");
     assertThat(Files.exists(pyspec.getTestDirectory().resolve("meta.yaml"))).isTrue();
+  }
+
+  @Test
+  void shouldDiscoverSuccessorForksInArchivesAndDirectories() throws IOException {
+    final List<String> entries =
+        List.of(
+            "minimal/gloas/sanity/blocks/pyspec_tests/case_a/meta.yaml",
+            "minimal/heze/sanity/blocks/pyspec_tests/case_a/meta.yaml",
+            "minimal/eip8321/sanity/blocks/pyspec_tests/case_a/meta.yaml");
+    final Path successorArchives = tmp.resolve("successor-archives");
+    zip(successorArchives.resolve("minimal.zip"), entries);
+    final Path directory = tmp.resolve("vectors");
+    for (final String entry : entries) {
+      final Path file = directory.resolve(entry);
+      Files.createDirectories(file.getParent());
+      Files.writeString(file, "{}");
+    }
+
+    for (final ReferenceTestRoot root :
+        List.of(
+            ReferenceTestRoot.ofArchivesDir(successorArchives),
+            ReferenceTestRoot.ofDirectory(directory))) {
+      try (Stream<TestDefinition> tests = ReferenceTestFinder.findReferenceTests(root)) {
+        assertThat(tests.toList())
+            .extracting(TestDefinition::getFork, TestDefinition::getMilestone)
+            .containsExactlyInAnyOrder(
+                tuple("gloas", SpecMilestone.GLOAS),
+                tuple("heze", SpecMilestone.HEZE),
+                tuple("eip8321", SpecMilestone.EIP8321));
+      }
+    }
+  }
+
+  @Test
+  void unknownForkShouldFailMilestoneMapping() {
+    final TestDefinition test = new TestDefinition("unknown", "minimal", "", "", "");
+    assertThatIllegalArgumentException()
+        .isThrownBy(test::getMilestone)
+        .withMessage("Unknown fork: unknown");
   }
 
   private static void zip(final Path zipFile, final List<String> entries) throws IOException {
