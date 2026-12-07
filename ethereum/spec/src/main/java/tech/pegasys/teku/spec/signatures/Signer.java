@@ -28,6 +28,7 @@ import tech.pegasys.teku.spec.datastructures.epbs.versions.gloas.PayloadAttestat
 import tech.pegasys.teku.spec.datastructures.epbs.versions.gloas.ProposerPreferences;
 import tech.pegasys.teku.spec.datastructures.operations.AggregateAndProof;
 import tech.pegasys.teku.spec.datastructures.operations.AttestationData;
+import tech.pegasys.teku.spec.datastructures.operations.RandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.VoluntaryExit;
 import tech.pegasys.teku.spec.datastructures.operations.versions.altair.ContributionAndProof;
 import tech.pegasys.teku.spec.datastructures.operations.versions.altair.SyncAggregatorSelectionData;
@@ -73,6 +74,9 @@ public interface Signer {
       ProposerPreferences proposerPreferences, ForkInfo forkInfo);
 
   SafeFuture<BLSSignature> signBuilderRequestAuth(BuilderRequestAuth builderRequestAuth);
+
+  SafeFuture<BLSSignature> signRandaoCommitmentRegistration(
+      RandaoCommitmentRegistration registration, Bytes32 genesisValidatorsRoot);
 
   default boolean isLocal() {
     return getSigningServiceUrl().isEmpty();

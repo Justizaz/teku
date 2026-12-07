@@ -14,7 +14,6 @@
 package tech.pegasys.teku.spec;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Optional;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,6 +23,7 @@ import tech.pegasys.teku.spec.config.SpecConfigAltair;
 import tech.pegasys.teku.spec.config.SpecConfigBellatrix;
 import tech.pegasys.teku.spec.config.SpecConfigCapella;
 import tech.pegasys.teku.spec.config.SpecConfigDeneb;
+import tech.pegasys.teku.spec.config.SpecConfigEip8321;
 import tech.pegasys.teku.spec.config.SpecConfigElectra;
 import tech.pegasys.teku.spec.config.SpecConfigFulu;
 import tech.pegasys.teku.spec.config.SpecConfigGloas;
@@ -110,10 +110,12 @@ class SpecVersionTest {
             SpecVersion.create(SpecMilestone.HEZE, minimalConfig, SchemaRegistryBuilder.create());
       }
       case EIP8321 -> {
-        assertThatThrownBy(
-                () -> SpecVersion.create(milestone, minimalConfig, SchemaRegistryBuilder.create()))
-            .isInstanceOf(UnsupportedOperationException.class);
-        return;
+        expectedVersion =
+            SpecVersion.createEip8321(
+                SpecConfigEip8321.required(minimalConfig), SchemaRegistryBuilder.create());
+        actualVersion =
+            SpecVersion.create(
+                SpecMilestone.EIP8321, minimalConfig, SchemaRegistryBuilder.create());
       }
     }
 

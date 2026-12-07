@@ -165,6 +165,21 @@ public class OperationSignatureVerifier {
         validatorPubKey.get(), signingRoot, signedRegistration.getSignature());
   }
 
+  public SafeFuture<Boolean> verifyRandaoCommitmentRegistrationSignature(
+      final BeaconState state,
+      final SignedRandaoCommitmentRegistration signedRegistration,
+      final AsyncBLSSignatureVerifier signatureVerifier) {
+    final RandaoCommitmentRegistration registration = signedRegistration.getMessage();
+    final Optional<BLSPublicKey> validatorPubKey =
+        beaconStateAccessors.getValidatorPubKey(state, registration.getValidatorIndex());
+    if(validatorPubKey.isEmpty()) {
+      return SafeFuture.completedFuture(false);
+    }
+    final Bytes signingRoot = calculateRandaoCommitmentRegistrationSigningRoot(state, registration);
+    return signatureVerifier.verify(
+        validatorPubKey.get(), signingRoot, signedRegistration.getSignature());
+  }
+
   private Bytes calculateRandaoCommitmentRegistrationSigningRoot(
       final BeaconState state, final RandaoCommitmentRegistration registration) {
     final Bytes32 domain =

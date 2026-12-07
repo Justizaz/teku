@@ -31,6 +31,7 @@ import tech.pegasys.teku.spec.datastructures.epbs.versions.gloas.PayloadAttestat
 import tech.pegasys.teku.spec.datastructures.epbs.versions.gloas.ProposerPreferences;
 import tech.pegasys.teku.spec.datastructures.operations.AggregateAndProof;
 import tech.pegasys.teku.spec.datastructures.operations.AttestationData;
+import tech.pegasys.teku.spec.datastructures.operations.RandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.VoluntaryExit;
 import tech.pegasys.teku.spec.datastructures.operations.versions.altair.ContributionAndProof;
 import tech.pegasys.teku.spec.datastructures.operations.versions.altair.SyncAggregatorSelectionData;
@@ -181,6 +182,12 @@ public class SlashingProtectedSigner implements Signer {
   public SafeFuture<BLSSignature> signBuilderRequestAuth(
       final BuilderRequestAuth builderRequestAuth) {
     return delegate.signBuilderRequestAuth(builderRequestAuth);
+  }
+
+  @Override
+  public SafeFuture<BLSSignature> signRandaoCommitmentRegistration(
+      final RandaoCommitmentRegistration registration, final Bytes32 genesisValidatorsRoot) {
+    return delegate.signRandaoCommitmentRegistration(registration, genesisValidatorsRoot);
   }
 
   @Override
