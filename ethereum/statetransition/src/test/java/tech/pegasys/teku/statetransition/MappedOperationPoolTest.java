@@ -24,6 +24,7 @@ import static tech.pegasys.teku.infrastructure.async.SafeFuture.completedFuture;
 import static tech.pegasys.teku.statetransition.validation.InternalValidationResult.ACCEPT;
 import static tech.pegasys.teku.statetransition.validation.InternalValidationResult.IGNORE;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
@@ -45,6 +46,7 @@ import tech.pegasys.teku.spec.config.SpecConfigGloas;
 import tech.pegasys.teku.spec.datastructures.blocks.blockbody.BeaconBlockBodySchema;
 import tech.pegasys.teku.spec.datastructures.blocks.blockbody.versions.capella.BeaconBlockBodySchemaCapella;
 import tech.pegasys.teku.spec.datastructures.operations.SignedBlsToExecutionChange;
+import tech.pegasys.teku.spec.datastructures.operations.SignedRandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.SignedVoluntaryExit;
 import tech.pegasys.teku.spec.datastructures.operations.VoluntaryExit;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
@@ -52,6 +54,8 @@ import tech.pegasys.teku.spec.logic.common.operations.validation.OperationInvali
 import tech.pegasys.teku.spec.util.DataStructureUtil;
 import tech.pegasys.teku.statetransition.validation.InternalValidationResult;
 import tech.pegasys.teku.statetransition.validation.OperationValidator;
+import tech.pegasys.teku.statetransition.validation.RandaoCommitmentRegistrationGossipValidator;
+import tech.pegasys.teku.statetransition.validation.RandaoCommitmentRegistrationOperationValidator;
 import tech.pegasys.teku.statetransition.validation.SignedBlsToExecutionChangeValidator;
 
 public class MappedOperationPoolTest {
@@ -110,6 +114,69 @@ public class MappedOperationPoolTest {
 
     final SafeFuture<InternalValidationResult> future = pool.addLocal(item);
     assertThat(future).isCompletedWithValueMatching(InternalValidationResult::isIgnoreAlreadySeen);
+  }
+
+  @Test
+  void concurrentValidatedOperationsForSameValidatorMustNotReplaceOrPublishTwice() {
+    final SignedBlsToExecutionChange first = dataStructureUtil.randomSignedBlsToExecutionChange();
+    final SignedBlsToExecutionChange second =
+        first.getSchema().create(first.getMessage(), dataStructureUtil.randomSignature());
+    final SafeFuture<InternalValidationResult> firstValidation = new SafeFuture<>();
+    final SafeFuture<InternalValidationResult> secondValidation = new SafeFuture<>();
+    when(validator.validateForGossip(first)).thenReturn(firstValidation);
+    when(validator.validateForGossip(second)).thenReturn(secondValidation);
+    final List<SignedBlsToExecutionChange> published = new ArrayList<>();
+    pool.subscribeOperationAdded(new LocalOperationAcceptedFilter<>(published::add));
+
+    final SafeFuture<InternalValidationResult> firstResult = pool.addLocal(first);
+    final SafeFuture<InternalValidationResult> secondResult = pool.addLocal(second);
+    firstValidation.complete(InternalValidationResult.ACCEPT);
+    secondValidation.complete(InternalValidationResult.ACCEPT);
+
+    assertThat(firstResult).isCompletedWithValue(InternalValidationResult.ACCEPT);
+    assertThat(secondResult).isCompletedWithValueMatching(InternalValidationResult::isIgnore);
+    assertThat(pool.getAll()).containsExactly(first);
+    assertThat(published).containsExactly(first);
+  }
+
+  @Test
+  void registrationPoolPublishesOnlyAcceptedLocalOperationsAndRejectsDuplicateIndices() {
+    final RandaoCommitmentRegistrationGossipValidator gossipValidator =
+        mock(RandaoCommitmentRegistrationGossipValidator.class);
+    final OperationPool<SignedRandaoCommitmentRegistration> registrationPool =
+        new MappedOperationPool<>(
+            "RegistrationTestPool",
+            metricsSystem,
+            slot -> {
+              throw new UnsupportedOperationException();
+            },
+            new RandaoCommitmentRegistrationOperationValidator(gossipValidator, spec),
+            asyncRunner,
+            stubTimeProvider);
+    final SignedRandaoCommitmentRegistration local = mock(SignedRandaoCommitmentRegistration.class);
+    final SignedRandaoCommitmentRegistration duplicate =
+        mock(SignedRandaoCommitmentRegistration.class);
+    final SignedRandaoCommitmentRegistration remote =
+        mock(SignedRandaoCommitmentRegistration.class);
+    final SignedRandaoCommitmentRegistration rejected =
+        mock(SignedRandaoCommitmentRegistration.class);
+    when(local.getValidatorId()).thenReturn(UInt64.ONE);
+    when(duplicate.getValidatorId()).thenReturn(UInt64.ONE);
+    when(remote.getValidatorId()).thenReturn(UInt64.valueOf(2));
+    when(rejected.getValidatorId()).thenReturn(UInt64.valueOf(3));
+    when(gossipValidator.validateForGossip(local)).thenReturn(completedFuture(ACCEPT));
+    when(gossipValidator.validateForGossip(remote)).thenReturn(completedFuture(ACCEPT));
+    when(gossipValidator.validateForGossip(rejected)).thenReturn(completedFuture(IGNORE));
+    final List<SignedRandaoCommitmentRegistration> published = new ArrayList<>();
+    registrationPool.subscribeOperationAdded(new LocalOperationAcceptedFilter<>(published::add));
+
+    assertThat(registrationPool.addLocal(local)).isCompletedWithValue(ACCEPT);
+    assertThat(registrationPool.addLocal(duplicate))
+        .isCompletedWithValueMatching(InternalValidationResult::isIgnore);
+    assertThat(registrationPool.addRemote(remote, Optional.empty())).isCompletedWithValue(ACCEPT);
+    assertThat(registrationPool.addLocal(rejected)).isCompletedWithValue(IGNORE);
+    assertThat(registrationPool.getAll()).containsExactlyInAnyOrder(local, remote);
+    assertThat(published).containsExactly(local);
   }
 
   @Test

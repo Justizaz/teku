@@ -29,6 +29,7 @@ import tech.pegasys.teku.networking.eth2.gossip.ExecutionPayloadBidGossipManager
 import tech.pegasys.teku.networking.eth2.gossip.ExecutionPayloadGossipManager;
 import tech.pegasys.teku.networking.eth2.gossip.PayloadAttestationMessageGossipManager;
 import tech.pegasys.teku.networking.eth2.gossip.ProposerPreferencesGossipManager;
+import tech.pegasys.teku.networking.eth2.gossip.RandaoCommitmentRegistrationGossipManager;
 import tech.pegasys.teku.networking.eth2.gossip.encoding.GossipEncoding;
 import tech.pegasys.teku.networking.eth2.gossip.topics.OperationProcessor;
 import tech.pegasys.teku.networking.p2p.discovery.DiscoveryNetwork;
@@ -61,6 +62,15 @@ public class GossipForkSubscriptionsGloasTest {
         .addGossipManager(any(PayloadAttestationMessageGossipManager.class));
     verify(gossipForkSubscriptions).addGossipManager(any(ExecutionPayloadBidGossipManager.class));
     verify(gossipForkSubscriptions).addGossipManager(any(ProposerPreferencesGossipManager.class));
+  }
+
+  @Test
+  public void shouldAddRegistrationManagerOnlyWhenEnabled() {
+    final GossipForkSubscriptionsGloas subscriptions = spy(createGossipForkSubscriptionGloas());
+    subscriptions.withRandaoRegistrationProcessor(OperationProcessor.noop());
+    subscriptions.addGossipManagers(forkInfo(), forkDigest());
+    verify(subscriptions, times(15)).addGossipManager(any());
+    verify(subscriptions).addGossipManager(any(RandaoCommitmentRegistrationGossipManager.class));
   }
 
   private ForkInfo forkInfo() {

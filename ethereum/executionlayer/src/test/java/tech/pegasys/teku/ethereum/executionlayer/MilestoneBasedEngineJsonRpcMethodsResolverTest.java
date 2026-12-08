@@ -279,6 +279,17 @@ class MilestoneBasedEngineJsonRpcMethodsResolverTest {
         arguments(ENGINE_GET_PAYLOAD_BODIES_BY_HASH, EngineGetPayloadBodiesByHashV2.class));
   }
 
+  @ParameterizedTest
+  @MethodSource("gloasMethods")
+  void shouldProvideGloasMethodsForEip8321(
+      final EngineApiMethod method, final Class<EngineJsonRpcMethod<?>> expectedMethodClass) {
+    final Spec spec = TestSpecFactory.createMinimalEip8321();
+    final MilestoneBasedEngineJsonRpcMethodsResolver resolver =
+        new MilestoneBasedEngineJsonRpcMethodsResolver(spec, executionEngineClient);
+    assertThat(resolver.getMethod(method, () -> SpecMilestone.EIP8321, Object.class))
+        .isExactlyInstanceOf(expectedMethodClass);
+  }
+
   @Test
   void getsCapabilities() {
     final Spec spec =

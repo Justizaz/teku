@@ -639,37 +639,43 @@ public class Eth2P2PNetworkFactory {
                 executionProofOperationProcessor,
                 p2PConfig.isExecutionProofTopicEnabled(),
                 isSuperNodeSupplier);
-        case GLOAS, HEZE ->
-            new GossipForkSubscriptionsGloas(
-                forkAndSpecMilestone.getFork(),
-                spec,
-                asyncRunner,
-                metricsSystem,
-                network,
-                recentChainData,
-                gossipEncoding,
-                gossipedBlockProcessor,
-                gossipedBlobSidecarProcessor,
-                gossipedAttestationProcessor,
-                gossipedAggregateProcessor,
-                attesterSlashingProcessor,
-                proposerSlashingProcessor,
-                voluntaryExitProcessor,
-                signedContributionAndProofProcessor,
-                syncCommitteeMessageProcessor,
-                lightClientFinalityUpdateProcessor,
-                lightClientOptimisticUpdateProcessor,
-                signedBlsToExecutionChangeProcessor,
-                dataColumnSidecarOperationProcessor,
-                executionPayloadProcessor,
-                payloadAttestationMessageProcessor,
-                executionPayloadBidProcessor,
-                proposerPreferencesProcessor,
-                debugDataDumper,
-                DasGossipLogger.NOOP,
-                executionProofOperationProcessor,
-                p2PConfig.isExecutionProofTopicEnabled(),
-                isSuperNodeSupplier);
+        case GLOAS, HEZE, EIP8321 -> {
+          final GossipForkSubscriptionsGloas subscriptions =
+              new GossipForkSubscriptionsGloas(
+                  forkAndSpecMilestone.getFork(),
+                  spec,
+                  asyncRunner,
+                  metricsSystem,
+                  network,
+                  recentChainData,
+                  gossipEncoding,
+                  gossipedBlockProcessor,
+                  gossipedBlobSidecarProcessor,
+                  gossipedAttestationProcessor,
+                  gossipedAggregateProcessor,
+                  attesterSlashingProcessor,
+                  proposerSlashingProcessor,
+                  voluntaryExitProcessor,
+                  signedContributionAndProofProcessor,
+                  syncCommitteeMessageProcessor,
+                  lightClientFinalityUpdateProcessor,
+                  lightClientOptimisticUpdateProcessor,
+                  signedBlsToExecutionChangeProcessor,
+                  dataColumnSidecarOperationProcessor,
+                  executionPayloadProcessor,
+                  payloadAttestationMessageProcessor,
+                  executionPayloadBidProcessor,
+                  proposerPreferencesProcessor,
+                  debugDataDumper,
+                  DasGossipLogger.NOOP,
+                  executionProofOperationProcessor,
+                  p2PConfig.isExecutionProofTopicEnabled(),
+                  isSuperNodeSupplier);
+          if (forkAndSpecMilestone.getSpecMilestone() == SpecMilestone.EIP8321) {
+            subscriptions.withRandaoRegistrationProcessor(OperationProcessor.noop());
+          }
+          yield subscriptions;
+        }
       };
     }
 

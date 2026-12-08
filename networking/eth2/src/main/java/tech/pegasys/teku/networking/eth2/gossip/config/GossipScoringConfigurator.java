@@ -200,6 +200,7 @@ class GossipScoringConfigurator implements GossipConfigurator {
       Stream.of(
               GossipTopicName.SYNC_COMMITTEE_CONTRIBUTION_AND_PROOF,
               GossipTopicName.BLS_TO_EXECUTION_CHANGE,
+              GossipTopicName.RANDAO_COMMITMENT_REGISTRATION,
               GossipTopicName.EXECUTION_PAYLOAD,
               GossipTopicName.PAYLOAD_ATTESTATION_MESSAGE,
               GossipTopicName.EXECUTION_PAYLOAD_BID,

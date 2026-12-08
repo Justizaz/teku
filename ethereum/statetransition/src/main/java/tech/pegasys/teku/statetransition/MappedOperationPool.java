@@ -287,13 +287,22 @@ public class MappedOperationPool<T extends MessageWithValidatorId> implements Op
         .validateForGossip(item)
         .thenApply(
             result -> {
-              validationReasonCounter.labels(result.code().toString()).inc();
               if (result.code().equals(ValidationResultCode.ACCEPT)) {
-                operations.put(
-                    validatorIndex,
-                    new OperationPoolEntry<>(item, !fromNetwork, timeProvider.getTimeInSeconds()));
+                final OperationPoolEntry<T> existing =
+                    operations.putIfAbsent(
+                        validatorIndex,
+                        new OperationPoolEntry<>(
+                            item, !fromNetwork, timeProvider.getTimeInSeconds()));
+                if (existing != null) {
+                  final InternalValidationResult duplicate =
+                      rejectForDuplicatedMessage(
+                          metricType, validatorIndex, item.equals(existing.getMessage()));
+                  validationReasonCounter.labels(duplicate.code().toString()).inc();
+                  return duplicate;
+                }
                 subscribers.forEach(s -> s.onOperationAdded(item, result, fromNetwork));
               }
+              validationReasonCounter.labels(result.code().toString()).inc();
               return result;
             });
   }

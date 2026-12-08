@@ -95,6 +95,7 @@ import tech.pegasys.teku.spec.datastructures.lightclient.LightClientOptimisticUp
 import tech.pegasys.teku.spec.datastructures.operations.AttesterSlashing;
 import tech.pegasys.teku.spec.datastructures.operations.ProposerSlashing;
 import tech.pegasys.teku.spec.datastructures.operations.SignedBlsToExecutionChange;
+import tech.pegasys.teku.spec.datastructures.operations.SignedRandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.SignedVoluntaryExit;
 import tech.pegasys.teku.spec.datastructures.operations.versions.altair.SignedContributionAndProof;
 import tech.pegasys.teku.spec.datastructures.operations.versions.altair.ValidatableSyncCommitteeMessage;
@@ -143,6 +144,7 @@ public class Eth2P2PNetworkBuilder {
   protected OperationProcessor<PayloadAttestationMessage> payloadAttestationMessageProcessor;
   protected OperationProcessor<SignedExecutionPayloadBid> executionPayloadBidProcessor;
   protected OperationProcessor<SignedProposerPreferences> proposerPreferencesProcessor;
+  protected OperationProcessor<SignedRandaoCommitmentRegistration> randaoRegistrationProcessor;
   protected Optional<OperationProcessor<LightClientFinalityUpdate>>
       lightClientFinalityUpdateProcessor = Optional.empty();
   protected Optional<OperationProcessor<LightClientOptimisticUpdate>>
@@ -440,39 +442,43 @@ public class Eth2P2PNetworkBuilder {
               executionProofOperationProcessor,
               config.isExecutionProofTopicEnabled(),
               isSuperNodeSupplier);
-      case GLOAS, HEZE ->
-          new GossipForkSubscriptionsGloas(
-              forkAndSpecMilestone.getFork(),
-              spec,
-              asyncRunner,
-              metricsSystem,
-              network,
-              combinedChainDataClient.getRecentChainData(),
-              gossipEncoding,
-              gossipedBlockProcessor,
-              gossipedBlobSidecarProcessor,
-              gossipedAttestationConsumer,
-              gossipedAggregateProcessor,
-              gossipedAttesterSlashingConsumer,
-              gossipedProposerSlashingConsumer,
-              gossipedVoluntaryExitConsumer,
-              gossipedSignedContributionAndProofProcessor,
-              gossipedSyncCommitteeMessageProcessor,
-              lightClientFinalityUpdateProcessor,
-              lightClientOptimisticUpdateProcessor,
-              gossipedSignedBlsToExecutionChangeProcessor,
-              dataColumnSidecarOperationProcessor,
-              executionPayloadProcessor,
-              payloadAttestationMessageProcessor,
-              executionPayloadBidProcessor,
-              proposerPreferencesProcessor,
-              debugDataDumper,
-              dasGossipLogger,
-              executionProofOperationProcessor,
-              config.isExecutionProofTopicEnabled(),
-              isSuperNodeSupplier);
-      case EIP8321 ->
-          throw new UnsupportedOperationException("EIP-8321 networking is not yet supported");
+      case GLOAS, HEZE, EIP8321 -> {
+        final GossipForkSubscriptionsGloas subscriptions =
+            new GossipForkSubscriptionsGloas(
+                forkAndSpecMilestone.getFork(),
+                spec,
+                asyncRunner,
+                metricsSystem,
+                network,
+                combinedChainDataClient.getRecentChainData(),
+                gossipEncoding,
+                gossipedBlockProcessor,
+                gossipedBlobSidecarProcessor,
+                gossipedAttestationConsumer,
+                gossipedAggregateProcessor,
+                gossipedAttesterSlashingConsumer,
+                gossipedProposerSlashingConsumer,
+                gossipedVoluntaryExitConsumer,
+                gossipedSignedContributionAndProofProcessor,
+                gossipedSyncCommitteeMessageProcessor,
+                lightClientFinalityUpdateProcessor,
+                lightClientOptimisticUpdateProcessor,
+                gossipedSignedBlsToExecutionChangeProcessor,
+                dataColumnSidecarOperationProcessor,
+                executionPayloadProcessor,
+                payloadAttestationMessageProcessor,
+                executionPayloadBidProcessor,
+                proposerPreferencesProcessor,
+                debugDataDumper,
+                dasGossipLogger,
+                executionProofOperationProcessor,
+                config.isExecutionProofTopicEnabled(),
+                isSuperNodeSupplier);
+        if (forkAndSpecMilestone.getSpecMilestone() == SpecMilestone.EIP8321) {
+          subscriptions.withRandaoRegistrationProcessor(randaoRegistrationProcessor);
+        }
+        yield subscriptions;
+      }
     };
   }
 
@@ -510,38 +516,44 @@ public class Eth2P2PNetworkBuilder {
               bpo,
               config.isExecutionProofTopicEnabled(),
               isSuperNodeSupplier);
-      case GLOAS, HEZE ->
-          new GossipForkSubscriptionsGloasBpo(
-              forkAndSpecMilestone.getFork(),
-              spec,
-              asyncRunner,
-              metricsSystem,
-              network,
-              combinedChainDataClient.getRecentChainData(),
-              gossipEncoding,
-              gossipedBlockProcessor,
-              gossipedBlobSidecarProcessor,
-              gossipedAttestationConsumer,
-              gossipedAggregateProcessor,
-              gossipedAttesterSlashingConsumer,
-              gossipedProposerSlashingConsumer,
-              gossipedVoluntaryExitConsumer,
-              gossipedSignedContributionAndProofProcessor,
-              gossipedSyncCommitteeMessageProcessor,
-              lightClientFinalityUpdateProcessor,
-              lightClientOptimisticUpdateProcessor,
-              gossipedSignedBlsToExecutionChangeProcessor,
-              dataColumnSidecarOperationProcessor,
-              executionPayloadProcessor,
-              payloadAttestationMessageProcessor,
-              executionPayloadBidProcessor,
-              proposerPreferencesProcessor,
-              executionProofOperationProcessor,
-              debugDataDumper,
-              dasGossipLogger,
-              bpo,
-              config.isExecutionProofTopicEnabled(),
-              isSuperNodeSupplier);
+      case GLOAS, HEZE, EIP8321 -> {
+        final GossipForkSubscriptionsGloasBpo subscriptions =
+            new GossipForkSubscriptionsGloasBpo(
+                forkAndSpecMilestone.getFork(),
+                spec,
+                asyncRunner,
+                metricsSystem,
+                network,
+                combinedChainDataClient.getRecentChainData(),
+                gossipEncoding,
+                gossipedBlockProcessor,
+                gossipedBlobSidecarProcessor,
+                gossipedAttestationConsumer,
+                gossipedAggregateProcessor,
+                gossipedAttesterSlashingConsumer,
+                gossipedProposerSlashingConsumer,
+                gossipedVoluntaryExitConsumer,
+                gossipedSignedContributionAndProofProcessor,
+                gossipedSyncCommitteeMessageProcessor,
+                lightClientFinalityUpdateProcessor,
+                lightClientOptimisticUpdateProcessor,
+                gossipedSignedBlsToExecutionChangeProcessor,
+                dataColumnSidecarOperationProcessor,
+                executionPayloadProcessor,
+                payloadAttestationMessageProcessor,
+                executionPayloadBidProcessor,
+                proposerPreferencesProcessor,
+                executionProofOperationProcessor,
+                debugDataDumper,
+                dasGossipLogger,
+                bpo,
+                config.isExecutionProofTopicEnabled(),
+                isSuperNodeSupplier);
+        if (forkAndSpecMilestone.getSpecMilestone() == SpecMilestone.EIP8321) {
+          subscriptions.withRandaoRegistrationProcessor(randaoRegistrationProcessor);
+        }
+        yield subscriptions;
+      }
       default ->
           throw new IllegalStateException(
               "BPO is not supported for: " + forkAndSpecMilestone.getSpecMilestone());
@@ -858,6 +870,12 @@ public class Eth2P2PNetworkBuilder {
       final OperationProcessor<SignedProposerPreferences> gossipedProposerPreferencesProcessor) {
     checkNotNull(gossipedProposerPreferencesProcessor);
     this.proposerPreferencesProcessor = gossipedProposerPreferencesProcessor;
+    return this;
+  }
+
+  public Eth2P2PNetworkBuilder gossipedRandaoCommitmentRegistrationProcessor(
+      final OperationProcessor<SignedRandaoCommitmentRegistration> processor) {
+    this.randaoRegistrationProcessor = checkNotNull(processor);
     return this;
   }
 

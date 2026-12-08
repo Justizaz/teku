@@ -13,6 +13,7 @@
 
 package tech.pegasys.teku.networking.eth2.gossip.forks.versions;
 
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.hyperledger.besu.plugin.services.MetricsSystem;
@@ -23,6 +24,7 @@ import tech.pegasys.teku.networking.eth2.gossip.ExecutionPayloadBidGossipManager
 import tech.pegasys.teku.networking.eth2.gossip.ExecutionPayloadGossipManager;
 import tech.pegasys.teku.networking.eth2.gossip.PayloadAttestationMessageGossipManager;
 import tech.pegasys.teku.networking.eth2.gossip.ProposerPreferencesGossipManager;
+import tech.pegasys.teku.networking.eth2.gossip.RandaoCommitmentRegistrationGossipManager;
 import tech.pegasys.teku.networking.eth2.gossip.encoding.GossipEncoding;
 import tech.pegasys.teku.networking.eth2.gossip.topics.OperationProcessor;
 import tech.pegasys.teku.networking.p2p.discovery.DiscoveryNetwork;
@@ -41,6 +43,7 @@ import tech.pegasys.teku.spec.datastructures.lightclient.LightClientOptimisticUp
 import tech.pegasys.teku.spec.datastructures.operations.AttesterSlashing;
 import tech.pegasys.teku.spec.datastructures.operations.ProposerSlashing;
 import tech.pegasys.teku.spec.datastructures.operations.SignedBlsToExecutionChange;
+import tech.pegasys.teku.spec.datastructures.operations.SignedRandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.SignedVoluntaryExit;
 import tech.pegasys.teku.spec.datastructures.operations.versions.altair.SignedContributionAndProof;
 import tech.pegasys.teku.spec.datastructures.operations.versions.altair.ValidatableSyncCommitteeMessage;
@@ -61,6 +64,14 @@ public class GossipForkSubscriptionsGloas extends GossipForkSubscriptionsFulu {
   private PayloadAttestationMessageGossipManager payloadAttestationMessageGossipManager;
   private ExecutionPayloadBidGossipManager executionPayloadBidGossipManager;
   private ProposerPreferencesGossipManager proposerPreferencesGossipManager;
+  private OperationProcessor<SignedRandaoCommitmentRegistration> randaoRegistrationProcessor;
+  private RandaoCommitmentRegistrationGossipManager randaoRegistrationGossipManager;
+
+  public GossipForkSubscriptionsGloas withRandaoRegistrationProcessor(
+      final OperationProcessor<SignedRandaoCommitmentRegistration> processor) {
+    this.randaoRegistrationProcessor = Objects.requireNonNull(processor);
+    return this;
+  }
 
   public GossipForkSubscriptionsGloas(
       final Fork fork,
@@ -137,6 +148,20 @@ public class GossipForkSubscriptionsGloas extends GossipForkSubscriptionsFulu {
     addPayloadAttestationMessageGossipManager(forkInfo, forkDigest);
     addExecutionPayloadBidGossipManager(forkInfo, forkDigest);
     addProposerPreferencesGossipManager(forkInfo, forkDigest);
+    if (randaoRegistrationProcessor != null) {
+      randaoRegistrationGossipManager =
+          new RandaoCommitmentRegistrationGossipManager(
+              recentChainData,
+              asyncRunner,
+              discoveryNetwork,
+              gossipEncoding,
+              forkInfo,
+              forkDigest,
+              randaoRegistrationProcessor,
+              spec.getNetworkingConfig(),
+              debugDataDumper);
+      addGossipManager(randaoRegistrationGossipManager);
+    }
   }
 
   void addExecutionPayloadGossipManager(final ForkInfo forkInfo, final Bytes4 forkDigest) {
@@ -221,5 +246,13 @@ public class GossipForkSubscriptionsGloas extends GossipForkSubscriptionsFulu {
   @Override
   public void publishProposerPreferences(final SignedProposerPreferences message) {
     proposerPreferencesGossipManager.publish(message);
+  }
+
+  @Override
+  public void publishRandaoCommitmentRegistration(
+      final SignedRandaoCommitmentRegistration message) {
+    if (randaoRegistrationGossipManager != null) {
+      randaoRegistrationGossipManager.publish(message);
+    }
   }
 }

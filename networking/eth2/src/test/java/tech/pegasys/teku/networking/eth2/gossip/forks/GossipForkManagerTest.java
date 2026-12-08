@@ -43,6 +43,7 @@ import tech.pegasys.teku.spec.datastructures.attestation.ValidatableAttestation;
 import tech.pegasys.teku.spec.datastructures.blocks.SignedBeaconBlock;
 import tech.pegasys.teku.spec.datastructures.epbs.versions.gloas.SignedExecutionPayloadBid;
 import tech.pegasys.teku.spec.datastructures.genesis.GenesisData;
+import tech.pegasys.teku.spec.datastructures.operations.SignedRandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.SignedVoluntaryExit;
 import tech.pegasys.teku.spec.datastructures.operations.VoluntaryExit;
 import tech.pegasys.teku.spec.datastructures.operations.versions.altair.ValidatableSyncCommitteeMessage;
@@ -87,6 +88,24 @@ class GossipForkManagerTest {
     manager.configureGossipForEpoch(UInt64.ZERO);
 
     verify(currentForkSubscriptions).startGossip(GENESIS_VALIDATORS_ROOT, false);
+  }
+
+  @Test
+  void shouldRouteSlotlessRegistrationByCurrentEpochAcrossFork() {
+    final GossipForkSubscriptions oldFork = forkAtEpoch(0);
+    final GossipForkSubscriptions newFork = forkAtEpoch(5);
+    final GossipForkManager manager = managerForForks(oldFork, newFork);
+    final SignedRandaoCommitmentRegistration registration =
+        mock(SignedRandaoCommitmentRegistration.class);
+
+    manager.configureGossipForEpoch(UInt64.valueOf(4));
+    manager.publishRandaoCommitmentRegistration(registration);
+    verify(oldFork).publishRandaoCommitmentRegistration(registration);
+    verify(newFork, never()).publishRandaoCommitmentRegistration(registration);
+
+    manager.configureGossipForEpoch(UInt64.valueOf(5));
+    manager.publishRandaoCommitmentRegistration(registration);
+    verify(newFork).publishRandaoCommitmentRegistration(registration);
   }
 
   @Test
