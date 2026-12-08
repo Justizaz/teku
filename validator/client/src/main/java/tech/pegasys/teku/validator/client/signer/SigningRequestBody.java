@@ -31,6 +31,7 @@ import tech.pegasys.teku.spec.datastructures.epbs.versions.gloas.PayloadAttestat
 import tech.pegasys.teku.spec.datastructures.epbs.versions.gloas.ProposerPreferences;
 import tech.pegasys.teku.spec.datastructures.operations.AggregateAndProof;
 import tech.pegasys.teku.spec.datastructures.operations.AttestationData;
+import tech.pegasys.teku.spec.datastructures.operations.RandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.VoluntaryExit;
 import tech.pegasys.teku.spec.datastructures.operations.versions.altair.ContributionAndProof;
 import tech.pegasys.teku.spec.datastructures.state.ForkInfo;
@@ -123,7 +124,23 @@ public record SigningRequestBody(Bytes signingRoot, SignType type, Map<String, O
             SignType.BUILDER_REQUEST_AUTH.getName(),
             getBuilderRequestAuth().map(VersionedWrapper::getJsonTypeDefinition).orElse(null),
             SigningRequestBody::getBuilderRequestAuth)
+        .withOptionalField(
+            SignType.RANDAO_COMMITMENT_REGISTRATION.getName(),
+            RandaoCommitmentRegistration.SSZ_SCHEMA.getJsonTypeDefinition(),
+            SigningRequestBody::getRandaoCommitmentRegistration)
+        .withOptionalField(
+            "genesis_validators_root", BYTES_TYPE, SigningRequestBody::getGenesisValidatorsRoot)
         .build();
+  }
+
+  private Optional<RandaoCommitmentRegistration> getRandaoCommitmentRegistration() {
+    return Optional.ofNullable(
+        (RandaoCommitmentRegistration)
+            metadata.get(SignType.RANDAO_COMMITMENT_REGISTRATION.getName()));
+  }
+
+  private Optional<Bytes> getGenesisValidatorsRoot() {
+    return Optional.ofNullable((Bytes) metadata.get("genesis_validators_root"));
   }
 
   private Optional<ForkInfo> getForkInfo() {

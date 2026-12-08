@@ -58,6 +58,7 @@ import tech.pegasys.teku.spec.datastructures.epbs.versions.gloas.PayloadAttestat
 import tech.pegasys.teku.spec.datastructures.epbs.versions.gloas.ProposerPreferences;
 import tech.pegasys.teku.spec.datastructures.operations.AggregateAndProof;
 import tech.pegasys.teku.spec.datastructures.operations.AttestationData;
+import tech.pegasys.teku.spec.datastructures.operations.RandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.VoluntaryExit;
 import tech.pegasys.teku.spec.datastructures.operations.versions.altair.ContributionAndProof;
 import tech.pegasys.teku.spec.datastructures.operations.versions.altair.SyncAggregatorSelectionData;
@@ -348,6 +349,23 @@ public class ExternalSigner implements Signer {
             SignType.BUILDER_REQUEST_AUTH.getName(),
             new VersionedWrapper<>(milestone, builderRequestAuth)),
         slashableGenericMessage("builder request auth"));
+  }
+
+  @Override
+  public SafeFuture<BLSSignature> signRandaoCommitmentRegistration(
+      final RandaoCommitmentRegistration registration, final Bytes32 genesisValidatorsRoot) {
+    return taskQueue.queueTask(
+        () ->
+            sign(
+                signingRootUtil.signingRootForRandaoCommitmentRegistration(
+                    registration, genesisValidatorsRoot),
+                SignType.RANDAO_COMMITMENT_REGISTRATION,
+                Map.of(
+                    SignType.RANDAO_COMMITMENT_REGISTRATION.getName(),
+                    registration,
+                    "genesis_validators_root",
+                    genesisValidatorsRoot),
+                slashableGenericMessage("randao commitment registration")));
   }
 
   @Override

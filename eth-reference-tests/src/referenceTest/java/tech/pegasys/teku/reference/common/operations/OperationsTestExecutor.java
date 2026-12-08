@@ -58,6 +58,7 @@ import tech.pegasys.teku.spec.datastructures.operations.AttesterSlashing;
 import tech.pegasys.teku.spec.datastructures.operations.Deposit;
 import tech.pegasys.teku.spec.datastructures.operations.ProposerSlashing;
 import tech.pegasys.teku.spec.datastructures.operations.SignedBlsToExecutionChange;
+import tech.pegasys.teku.spec.datastructures.operations.SignedRandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.SignedVoluntaryExit;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconStateCache;
@@ -106,11 +107,21 @@ public class OperationsTestExecutor<T extends SszData> implements TestExecutor {
     EXECUTION_PAYLOAD_BID,
     PAYLOAD_ATTESTATION,
     BUILDER_DEPOSIT_REQUEST,
-    BUILDER_EXIT_REQUEST;
+    BUILDER_EXIT_REQUEST,
+    RANDAO,
+    RANDAO_COMMITMENT_REGISTRATION;
   }
 
   public static final ImmutableMap<String, TestExecutor> OPERATIONS_TEST_TYPES =
       ImmutableMap.<String, TestExecutor>builder()
+          .put(
+              "operations/randao",
+              new OperationsTestExecutor<>("block.ssz_snappy", Operation.RANDAO))
+          .put(
+              "operations/randao_commitment_registration",
+              new OperationsTestExecutor<>(
+                  "randao_commitment_registration.ssz_snappy",
+                  Operation.RANDAO_COMMITMENT_REGISTRATION))
           .put(
               "operations/attester_slashing",
               new OperationsTestExecutor<>(
@@ -192,6 +203,11 @@ public class OperationsTestExecutor<T extends SszData> implements TestExecutor {
 
   @Override
   public void runTest(final TestDefinition testDefinition) throws Exception {
+    if (operation == Operation.RANDAO
+        && !Files.exists(testDefinition.getTestDirectory().resolve("pre.ssz_snappy"))) {
+      throw new UnsupportedOperationException(
+          "Operation fixture has no pre-state: " + testDefinition.getTestDirectory());
+    }
     final BeaconState preState = loadStateFromSsz(testDefinition, "pre.ssz_snappy");
 
     final DefaultOperationProcessor standardProcessor =
@@ -321,6 +337,19 @@ public class OperationsTestExecutor<T extends SszData> implements TestExecutor {
       final OperationProcessor processor)
       throws Exception {
     switch (operation) {
+      case RANDAO -> {
+        final BeaconBlock block =
+            loadSsz(
+                testDefinition,
+                dataFileName,
+                schemaDefinitions(testDefinition).getBeaconBlockSchema());
+        processor.processRandao(state, block);
+      }
+      case RANDAO_COMMITMENT_REGISTRATION -> {
+        final SignedRandaoCommitmentRegistration registration =
+            loadSsz(testDefinition, dataFileName, SignedRandaoCommitmentRegistration.SSZ_SCHEMA);
+        processor.processRandaoCommitmentRegistration(state, registration);
+      }
       case ATTESTER_SLASHING -> {
         final AttesterSlashing attesterSlashing = loadAttesterSlashing(testDefinition);
         processor.processAttesterSlashing(state, attesterSlashing);
@@ -597,7 +626,9 @@ public class OperationsTestExecutor<T extends SszData> implements TestExecutor {
           EXECUTION_PAYLOAD_BID,
           PAYLOAD_ATTESTATION,
           BUILDER_DEPOSIT_REQUEST,
-          BUILDER_EXIT_REQUEST -> {}
+          BUILDER_EXIT_REQUEST,
+          RANDAO,
+          RANDAO_COMMITMENT_REGISTRATION -> {}
     }
   }
 
