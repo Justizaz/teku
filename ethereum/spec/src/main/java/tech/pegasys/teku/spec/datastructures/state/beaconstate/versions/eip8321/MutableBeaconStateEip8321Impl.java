@@ -52,7 +52,7 @@ public class MutableBeaconStateEip8321Impl
     }
 
     @Override
-    public void setRandoaCommitments(final SszList<SszBytes32> randaoCommitments) {
+    public void setRandaoCommitments(final SszList<SszBytes32> randaoCommitments) {
         final int index = getSchema().getFieldIndex("randao_commitments");
         set(index, randaoCommitments);
     }

@@ -227,7 +227,7 @@ class BlockProcessorEip8321Test {
 
         blockProcessor.processRandaoNoValidation(mutableState, body);
 
-        final Bytes32 expectedMix = initialMix.xor(Hash.keccak256(signature.toSSZBytes()));
+        final Bytes32 expectedMix = initialMix.xor(Hash.sha256(signature.toSSZBytes()));
         assertThat(mutableState.getRandaoMixes().get(mixIndex).get()).isEqualTo(expectedMix);
         assertThat(mutableState.getRandaoCommitments().get(proposerIndex).get())
             .isEqualTo(Bytes32.ZERO);

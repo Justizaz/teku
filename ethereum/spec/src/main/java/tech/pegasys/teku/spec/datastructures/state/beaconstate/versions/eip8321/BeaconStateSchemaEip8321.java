@@ -56,7 +56,11 @@ public class BeaconStateSchemaEip8321
                     () ->
                         SszProgressiveListSchema.create(
                             SszPrimitiveSchemas.BYTES32_SCHEMA,
-                            specConfig.getValidatorRegistryLimit()))))
+                            specConfig.getValidatorRegistryLimit())),
+                new SszField(
+                    PENDING_RANDAO_COMMITMENTS_FIELD_INDEX,
+                    "pending_randao_commitments",
+                    () -> SszProgressiveListSchema.create(PendingRandaoCommitment.SSZ_SCHEMA))))
             .sorted(Comparator.comparingInt(SszField::getIndex))
             .toList();
     }

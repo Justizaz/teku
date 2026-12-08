@@ -423,9 +423,6 @@ public class TestSpecFactory {
       final Consumer<SpecConfigBuilder> configModifier,
       final Map<String, Object> configOverrides) {
 
-    if (specMilestone == SpecMilestone.EIP8321) {
-      throw new UnsupportedOperationException("EIP-8321 is not yet supported");
-    }
     Consumer<SpecConfigBuilder> defaultModifier = __ -> {};
     if (specMilestone.isGreaterThanOrEqualTo(SpecMilestone.ALTAIR)) {
       defaultModifier = defaultModifier.andThen(builder -> builder.altairForkEpoch(UInt64.ZERO));
@@ -448,10 +445,10 @@ public class TestSpecFactory {
     if (specMilestone.isGreaterThanOrEqualTo(SpecMilestone.GLOAS)) {
       defaultModifier = defaultModifier.andThen(builder -> builder.gloasForkEpoch(UInt64.ZERO));
     }
-    if (specMilestone.isGreaterThanOrEqualTo(SpecMilestone.HEZE)) {
+    if (specMilestone == SpecMilestone.HEZE) {
       defaultModifier = defaultModifier.andThen(builder -> builder.hezeForkEpoch(UInt64.ZERO));
     }
-    if (specMilestone.isGreaterThanOrEqualTo(SpecMilestone.EIP8321)) {
+    if (specMilestone == SpecMilestone.EIP8321) {
       defaultModifier = defaultModifier.andThen(builder -> builder.eip8321ForkEpoch(UInt64.ZERO));
     }
 

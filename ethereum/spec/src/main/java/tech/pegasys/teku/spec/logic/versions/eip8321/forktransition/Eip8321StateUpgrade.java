@@ -71,6 +71,7 @@ public class Eip8321StateUpgrade implements StateUpgrade<BeaconStateEip8321> {
                     state.setNextWithdrawalIndex(preStateGloas.getNextWithdrawalIndex());
                     state.setNextWithdrawalValidatorIndex(preStateGloas.getNextWithdrawalValidatorIndex());
                     state.setHistoricalSummaries(preStateGloas.getHistoricalSummaries());
+                    state.setDepositRequestsStartIndex(preStateGloas.getDepositRequestsStartIndex());
                     state.setDepositBalanceToConsume(preStateGloas.getDepositBalanceToConsume());
                     state.setExitBalanceToConsume(preStateGloas.getExitBalanceToConsume());
                     state.setEarliestExitEpoch(preStateGloas.getEarliestExitEpoch());
@@ -89,7 +90,7 @@ public class Eip8321StateUpgrade implements StateUpgrade<BeaconStateEip8321> {
                     state.setLatestExecutionPayloadBid(preStateGloas.getLatestExecutionPayloadBid());
                     state.setPayloadExpectedWithdrawals(preStateGloas.getPayloadExpectedWithdrawals());
                     state.setPtcWindow(preStateGloas.getPtcWindow());
-                    state.setRandoaCommitments(
+                    state.setRandaoCommitments(
                         targetStateSchema
                             .getRandaoCommitmentsSchema()
                             .createFromElements(zeroCommitments));

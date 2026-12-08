@@ -30,7 +30,7 @@ public interface MutableBeaconStateEip8321 extends MutableBeaconStateGloas, Beac
     @Override
     SszMutableList<SszBytes32> getRandaoCommitments();
 
-    void setRandoaCommitments(SszList<SszBytes32> randaoCommitments);
+    void setRandaoCommitments(SszList<SszBytes32> randaoCommitments);
 
     @Override
     SszMutableList<PendingRandaoCommitment> getPendingRandaoCommitments();

@@ -258,10 +258,11 @@ public class BlockProcessorEip8321 extends BlockProcessorGloas {
                     final Bytes32 mix =
                         beaconStateAccessors
                             .getRandaoMix(state, epoch)
-                            .xor(Hash.keccak256(body.getRandaoReveal().toSSZBytes()));
+                            .xor(Hash.sha256(body.getRandaoReveal().toSSZBytes()));
                     final int index = epoch.mod(specConfig.getEpochsPerHistoricalVector()).intValue();
                     state.getRandaoMixes().setElement(index, mix);
                 });
+            return;
         }
 
         super.processRandaoNoValidation(state, body);
