@@ -40,6 +40,7 @@ import tech.pegasys.teku.infrastructure.async.SafeFuture;
 import tech.pegasys.teku.infrastructure.async.eventthread.InlineEventThread;
 import tech.pegasys.teku.infrastructure.metrics.StubMetricsSystem;
 import tech.pegasys.teku.infrastructure.ssz.SszList;
+import tech.pegasys.teku.infrastructure.time.StubTimeProvider;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.Spec;
 import tech.pegasys.teku.spec.TestSpecFactory;
@@ -48,9 +49,13 @@ import tech.pegasys.teku.spec.datastructures.blocks.BeaconBlock;
 import tech.pegasys.teku.spec.datastructures.blocks.SignedBeaconBlock;
 import tech.pegasys.teku.spec.datastructures.blocks.SignedBlockAndState;
 import tech.pegasys.teku.spec.datastructures.blocks.StateAndBlockSummary;
+import tech.pegasys.teku.spec.datastructures.blocks.blockbody.BeaconBlockBody;
+import tech.pegasys.teku.spec.datastructures.blocks.blockbody.versions.eip8321.BeaconBlockBodySchemaEip8321;
 import tech.pegasys.teku.spec.datastructures.interop.MockStartValidatorKeyPairFactory;
 import tech.pegasys.teku.spec.datastructures.operations.Attestation;
+import tech.pegasys.teku.spec.datastructures.operations.RandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.SignedBlsToExecutionChange;
+import tech.pegasys.teku.spec.datastructures.operations.SignedRandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.state.Checkpoint;
 import tech.pegasys.teku.spec.datastructures.state.CheckpointState;
 import tech.pegasys.teku.spec.executionlayer.ExecutionLayerChannel;
@@ -61,10 +66,14 @@ import tech.pegasys.teku.spec.generator.ChainBuilder.BlockOptions;
 import tech.pegasys.teku.spec.logic.common.statetransition.results.BlockImportResult;
 import tech.pegasys.teku.spec.logic.common.statetransition.results.BlockImportResult.FailureReason;
 import tech.pegasys.teku.spec.signatures.Signer;
+import tech.pegasys.teku.spec.util.DataStructureUtil;
+import tech.pegasys.teku.statetransition.MappedOperationPool;
 import tech.pegasys.teku.statetransition.forkchoice.ForkChoice;
 import tech.pegasys.teku.statetransition.forkchoice.ForkChoiceNotifier;
 import tech.pegasys.teku.statetransition.forkchoice.MergeTransitionBlockValidator;
 import tech.pegasys.teku.statetransition.forkchoice.NoopForkChoiceNotifier;
+import tech.pegasys.teku.statetransition.validation.InternalValidationResult;
+import tech.pegasys.teku.statetransition.validation.OperationValidator;
 import tech.pegasys.teku.storage.client.ChainUpdater;
 import tech.pegasys.teku.storage.client.MemoryOnlyRecentChainData;
 import tech.pegasys.teku.storage.client.RecentChainData;
@@ -669,6 +678,114 @@ public class BlockImporterTest {
         ArgumentCaptor.forClass(SszList.class);
     verify(operationsListener).onOperationsFromBlock(argumentCaptor.capture());
     assertThat(argumentCaptor.getValue()).hasSize(1).contains(signedBlsToExecutionChange);
+  }
+
+  @Test
+  void importBlock_canonicalRegistrationNotifications() {
+    checkRegistrationNotification(true, true, true);
+  }
+
+  @Test
+  void importBlock_nonCanonicalRegistrationNotifications() {
+    checkRegistrationNotification(true, false, false);
+  }
+
+  @Test
+  void importBlock_failedRegistrationNotifications() {
+    checkRegistrationNotification(false, false, false);
+  }
+
+  @SuppressWarnings("unchecked")
+  private void checkRegistrationNotification(
+      final boolean successful, final boolean canonical, final boolean expectNotification) {
+    final ForkChoice forkChoice = mock(ForkChoice.class);
+    final BlockImporter importer =
+        new BlockImporter(
+            asyncRunner,
+            spec,
+            receivedBlockEventsChannelPublisher,
+            recentChainData,
+            forkChoice,
+            weakSubjectivityValidator,
+            ExecutionLayerChannel.NOOP);
+    final VerifiedBlockOperationsListener<SignedRandaoCommitmentRegistration> listener =
+        mock(VerifiedBlockOperationsListener.class);
+    importer.subscribeToVerifiedBlockRandaoCommitmentRegistrations(listener);
+
+    final SignedBeaconBlock block = mock(SignedBeaconBlock.class);
+    final BeaconBlock message = mock(BeaconBlock.class);
+    final Spec eipSpec = TestSpecFactory.createMinimalEip8321();
+    final DataStructureUtil data = new DataStructureUtil(eipSpec);
+    final SignedRandaoCommitmentRegistration included =
+        new SignedRandaoCommitmentRegistration(
+            new RandaoCommitmentRegistration(UInt64.ONE, Bytes32.fromHexStringLenient("0x01")),
+            data.randomSignature());
+    final SignedRandaoCommitmentRegistration other =
+        new SignedRandaoCommitmentRegistration(
+            new RandaoCommitmentRegistration(
+                UInt64.valueOf(2), Bytes32.fromHexStringLenient("0x02")),
+            data.randomSignature());
+    final BeaconBlockBodySchemaEip8321<?> schema =
+        BeaconBlockBodySchemaEip8321.required(
+            eipSpec.atSlot(UInt64.ONE).getSchemaDefinitions().getBeaconBlockBodySchema());
+    final SszList<SignedRandaoCommitmentRegistration> registrations =
+        schema.getRandaoCommitmentRegistrationsSchema().createFromElements(List.of(included));
+    final BeaconBlockBody body =
+        data.randomBeaconBlockBody(
+            UInt64.ONE, builder -> builder.randaoCommitmentRegistrations(registrations));
+    final OperationValidator<SignedRandaoCommitmentRegistration> validator =
+        mock(OperationValidator.class);
+    when(validator.validateForGossip(any()))
+        .thenReturn(SafeFuture.completedFuture(InternalValidationResult.ACCEPT));
+    final MappedOperationPool<SignedRandaoCommitmentRegistration> pool =
+        new MappedOperationPool<>(
+            "registrationTest",
+            metricsSystem,
+            __ -> schema.getRandaoCommitmentRegistrationsSchema(),
+            validator,
+            asyncRunner,
+            StubTimeProvider.withTimeInSeconds(1_000_000));
+    assertThat(safeJoin(pool.addLocal(included))).isEqualTo(InternalValidationResult.ACCEPT);
+    assertThat(safeJoin(pool.addLocal(other))).isEqualTo(InternalValidationResult.ACCEPT);
+    importer.subscribeToVerifiedBlockRandaoCommitmentRegistrations(pool::removeAll);
+    when(block.getRoot()).thenReturn(Bytes32.fromHexStringLenient("0x1234"));
+    when(block.getSlot()).thenReturn(UInt64.ONE);
+    when(block.getMessage()).thenReturn(message);
+    when(message.getBody()).thenReturn(body);
+    localChainUpdater.setCurrentSlot(UInt64.ONE);
+
+    final BlockImportResult result =
+        successful ? BlockImportResult.successful(block) : BlockImportResult.FAILED_UNKNOWN_PARENT;
+    if (canonical) {
+      result.markAsCanonical();
+    }
+    when(forkChoice.onBlock(any(), any(), any(), any()))
+        .thenReturn(SafeFuture.completedFuture(result));
+
+    assertThat(safeJoin(importer.importBlock(block))).isSameAs(result);
+    if (expectNotification) {
+      verify(listener).onOperationsFromBlock(registrations);
+      assertThat(pool.size()).isEqualTo(1);
+    } else {
+      verify(listener, never()).onOperationsFromBlock(any());
+      assertThat(pool.size()).isEqualTo(2);
+    }
+    pool.removeAll(
+        schema.getRandaoCommitmentRegistrationsSchema().createFromElements(List.of(other)));
+    assertThat(pool.size()).isEqualTo(expectNotification ? 0 : 1);
+  }
+
+  @SuppressWarnings("unchecked")
+  @Test
+  void importBlock_preEip8321DoesNotNotifyRegistrationSubscriber() {
+    final VerifiedBlockOperationsListener<SignedRandaoCommitmentRegistration> listener =
+        mock(VerifiedBlockOperationsListener.class);
+    blockImporter.subscribeToVerifiedBlockRandaoCommitmentRegistrations(listener);
+    final SignedBeaconBlock block = otherChainBuilder.generateBlockAtSlot(UInt64.ONE).getBlock();
+    localChainUpdater.setCurrentSlot(UInt64.ONE);
+
+    assertThat(safeJoin(blockImporter.importBlock(block)).isBlockOnCanonicalChain()).isTrue();
+    verify(listener, never()).onOperationsFromBlock(any());
   }
 
   private void assertSuccessfulResult(final BlockImportResult result) {

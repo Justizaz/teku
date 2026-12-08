@@ -1588,6 +1588,8 @@ public class BeaconChainController extends Service implements BeaconChainControl
                 new RandaoCommitmentRegistrationGossipValidator(recentChainData, spec), spec),
             operationPoolAsyncRunner,
             timeProvider);
+    blockImporter.subscribeToVerifiedBlockRandaoCommitmentRegistrations(
+        randaoCommitmentRegistrationPool::removeAll);
   }
 
   protected void initVoluntaryExitPool() {
@@ -1963,7 +1965,8 @@ public class BeaconChainController extends Service implements BeaconChainControl
                 executionPayloadBidManager,
                 executionPayloadManager,
                 metricsSystem,
-                timeProvider));
+                timeProvider,
+                randaoCommitmentRegistrationPool));
     syncCommitteeSubscriptionManager =
         beaconConfig.p2pConfig().isSubscribeAllSubnetsEnabled()
             ? new AllSyncCommitteeSubscriptions(p2pNetwork, spec)

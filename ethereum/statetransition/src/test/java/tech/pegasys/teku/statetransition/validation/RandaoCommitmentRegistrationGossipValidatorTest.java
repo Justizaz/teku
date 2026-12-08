@@ -33,12 +33,16 @@ import tech.pegasys.teku.bls.BLSKeyPair;
 import tech.pegasys.teku.bls.BLSSignature;
 import tech.pegasys.teku.bls.BLSTestUtil;
 import tech.pegasys.teku.infrastructure.async.SafeFuture;
+import tech.pegasys.teku.infrastructure.async.StubAsyncRunner;
 import tech.pegasys.teku.infrastructure.bytes.Bytes4;
+import tech.pegasys.teku.infrastructure.metrics.StubMetricsSystem;
 import tech.pegasys.teku.infrastructure.ssz.primitive.SszBytes32;
+import tech.pegasys.teku.infrastructure.time.StubTimeProvider;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.Spec;
 import tech.pegasys.teku.spec.TestSpecFactory;
 import tech.pegasys.teku.spec.constants.Domain;
+import tech.pegasys.teku.spec.datastructures.blocks.blockbody.versions.eip8321.BeaconBlockBodySchemaEip8321;
 import tech.pegasys.teku.spec.datastructures.operations.PendingRandaoCommitment;
 import tech.pegasys.teku.spec.datastructures.operations.RandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.SignedRandaoCommitmentRegistration;
@@ -49,6 +53,7 @@ import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.eip8321.
 import tech.pegasys.teku.spec.logic.versions.eip8321.block.BlockProcessorEip8321;
 import tech.pegasys.teku.spec.signatures.SigningRootUtil;
 import tech.pegasys.teku.spec.util.DataStructureUtil;
+import tech.pegasys.teku.statetransition.MappedOperationPool;
 import tech.pegasys.teku.storage.client.RecentChainData;
 
 class RandaoCommitmentRegistrationGossipValidatorTest {
@@ -87,6 +92,45 @@ class RandaoCommitmentRegistrationGossipValidatorTest {
                   }
                 });
     validator = new RandaoCommitmentRegistrationGossipValidator(recentChainData, spec);
+  }
+
+  @Test
+  void realGossipValidationControlsPoolInsertionAndLocalNotifications() {
+    when(recentChainData.getBestState()).thenReturn(Optional.of(SafeFuture.completedFuture(state)));
+    final StubTimeProvider time = StubTimeProvider.withTimeInSeconds(1_000_000);
+    final MappedOperationPool<SignedRandaoCommitmentRegistration> pool =
+        new MappedOperationPool<>(
+            "registration",
+            new StubMetricsSystem(),
+            slot ->
+                BeaconBlockBodySchemaEip8321.required(
+                        spec.atSlot(slot).getSchemaDefinitions().getBeaconBlockBodySchema())
+                    .getRandaoCommitmentRegistrationsSchema(),
+            new RandaoCommitmentRegistrationOperationValidator(validator, spec),
+            new StubAsyncRunner(time),
+            time);
+    final List<SignedRandaoCommitmentRegistration> localNotifications = new ArrayList<>();
+    pool.subscribeOperationAdded(
+        (message, result, fromNetwork) -> {
+          if (!fromNetwork && result.isAccept()) {
+            localNotifications.add(message);
+          }
+        });
+    final SignedRandaoCommitmentRegistration invalid =
+        sign(0, commitment, BLSTestUtil.randomKeyPair(101), state.getGenesisValidatorsRoot());
+    final SignedRandaoCommitmentRegistration remote =
+        sign(0, commitment, key, state.getGenesisValidatorsRoot());
+    final SignedRandaoCommitmentRegistration local =
+        sign(1, commitment, key, state.getGenesisValidatorsRoot());
+
+    assertThat(pool.addRemote(invalid, Optional.empty()).getImmediately().isReject()).isTrue();
+    assertThat(pool.size()).isZero();
+    assertThat(pool.addRemote(remote, Optional.empty()).getImmediately().isAccept()).isTrue();
+    assertThat(pool.addRemote(remote, Optional.empty()).getImmediately().isIgnore()).isTrue();
+    assertThat(pool.addLocal(local).getImmediately().isAccept()).isTrue();
+    assertThat(pool.addLocal(local).getImmediately().isIgnore()).isTrue();
+    assertThat(pool.getAll()).containsExactlyInAnyOrder(remote, local);
+    assertThat(localNotifications).containsExactly(local);
   }
 
   @Test

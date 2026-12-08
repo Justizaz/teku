@@ -19,6 +19,7 @@ import static tech.pegasys.teku.kzg.KZG.CELLS_PER_EXT_BLOB;
 import static tech.pegasys.teku.statetransition.datacolumns.util.DataColumnSidecarELManagerImpl.DATA_COLUMN_SIDECAR_COMPUTATION_HISTOGRAM;
 
 import com.google.common.base.Suppliers;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -30,6 +31,7 @@ import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import org.apache.tuweni.bytes.Bytes32;
 import org.hyperledger.besu.plugin.services.MetricsSystem;
+import tech.pegasys.teku.bls.BLSSignatureVerifier;
 import tech.pegasys.teku.ethereum.performance.trackers.BlockPublishingPerformance;
 import tech.pegasys.teku.infrastructure.async.SafeFuture;
 import tech.pegasys.teku.infrastructure.metrics.MetricsHistogram;
@@ -40,6 +42,7 @@ import tech.pegasys.teku.spec.Spec;
 import tech.pegasys.teku.spec.SpecMilestone;
 import tech.pegasys.teku.spec.config.SpecConfig;
 import tech.pegasys.teku.spec.config.SpecConfigCapella;
+import tech.pegasys.teku.spec.config.SpecConfigEip8321;
 import tech.pegasys.teku.spec.config.SpecConfigElectra;
 import tech.pegasys.teku.spec.config.SpecConfigFulu;
 import tech.pegasys.teku.spec.datastructures.blobs.BlobKzgCommitmentsSchema;
@@ -53,6 +56,7 @@ import tech.pegasys.teku.spec.datastructures.blocks.SignedBeaconBlock;
 import tech.pegasys.teku.spec.datastructures.blocks.SignedBeaconBlockUnblinder;
 import tech.pegasys.teku.spec.datastructures.blocks.SignedBlockContainer;
 import tech.pegasys.teku.spec.datastructures.blocks.blockbody.BeaconBlockBodyBuilder;
+import tech.pegasys.teku.spec.datastructures.blocks.blockbody.versions.eip8321.BeaconBlockBodySchemaEip8321;
 import tech.pegasys.teku.spec.datastructures.builder.BuilderBid;
 import tech.pegasys.teku.spec.datastructures.builder.BuilderPayload;
 import tech.pegasys.teku.spec.datastructures.builder.versions.gloas.BuilderConfig;
@@ -72,6 +76,7 @@ import tech.pegasys.teku.spec.datastructures.operations.Attestation;
 import tech.pegasys.teku.spec.datastructures.operations.AttesterSlashing;
 import tech.pegasys.teku.spec.datastructures.operations.ProposerSlashing;
 import tech.pegasys.teku.spec.datastructures.operations.SignedBlsToExecutionChange;
+import tech.pegasys.teku.spec.datastructures.operations.SignedRandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.SignedVoluntaryExit;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconStateCache;
@@ -103,6 +108,8 @@ public class BlockOperationSelectorFactory {
   private final OperationPool<SignedBlsToExecutionChange> blsToExecutionChangePool;
   private final SyncCommitteeContributionPool contributionPool;
   private final PayloadAttestationPool payloadAttestationPool;
+  private Optional<OperationPool<SignedRandaoCommitmentRegistration>> randaoRegistrationPool =
+      Optional.empty();
 
   private final DepositProvider depositProvider;
   private final Eth1DataCache eth1DataCache;
@@ -148,6 +155,46 @@ public class BlockOperationSelectorFactory {
     this.executionPayloadManager = executionPayloadManager;
     this.dataColumnSidecarComputationTimeSeconds =
         DATA_COLUMN_SIDECAR_COMPUTATION_HISTOGRAM.apply(metricsSystem, timeProvider);
+  }
+
+  public BlockOperationSelectorFactory(
+      final Spec spec,
+      final AggregatingAttestationPool attestationPool,
+      final OperationPool<AttesterSlashing> attesterSlashingPool,
+      final OperationPool<ProposerSlashing> proposerSlashingPool,
+      final OperationPool<SignedVoluntaryExit> voluntaryExitPool,
+      final OperationPool<SignedBlsToExecutionChange> blsToExecutionChangePool,
+      final SyncCommitteeContributionPool contributionPool,
+      final PayloadAttestationPool payloadAttestationPool,
+      final DepositProvider depositProvider,
+      final Eth1DataCache eth1DataCache,
+      final GraffitiBuilder graffitiBuilder,
+      final ForkChoiceNotifier forkChoiceNotifier,
+      final ExecutionLayerBlockProductionManager executionLayerBlockProductionManager,
+      final ExecutionPayloadBidManager executionPayloadBidManager,
+      final ExecutionPayloadManager executionPayloadManager,
+      final MetricsSystem metricsSystem,
+      final TimeProvider timeProvider,
+      final OperationPool<SignedRandaoCommitmentRegistration> randaoRegistrationPool) {
+    this(
+        spec,
+        attestationPool,
+        attesterSlashingPool,
+        proposerSlashingPool,
+        voluntaryExitPool,
+        blsToExecutionChangePool,
+        contributionPool,
+        payloadAttestationPool,
+        depositProvider,
+        eth1DataCache,
+        graffitiBuilder,
+        forkChoiceNotifier,
+        executionLayerBlockProductionManager,
+        executionPayloadBidManager,
+        executionPayloadManager,
+        metricsSystem,
+        timeProvider);
+    this.randaoRegistrationPool = Optional.of(randaoRegistrationPool);
   }
 
   public Function<BeaconBlockBodyBuilder, SafeFuture<Void>> createSelector(
@@ -311,6 +358,11 @@ public class BlockOperationSelectorFactory {
 
       // Optional fields introduced in later forks
 
+      if (bodyBuilder.supportsRandaoCommitmentRegistrations()) {
+        bodyBuilder.randaoCommitmentRegistrations(
+            selectRandaoRegistrations(blockSlotState, schemaDefinitions, specConfig));
+      }
+
       // Post-Altair: Sync aggregate
       if (bodyBuilder.supportsSyncAggregate()) {
         bodyBuilder.syncAggregate(
@@ -337,6 +389,47 @@ public class BlockOperationSelectorFactory {
           .thenPeek(
               __ -> blockProductionContext.blockProductionPerformance().beaconBlockBodyPrepared());
     };
+  }
+
+  private SszList<SignedRandaoCommitmentRegistration> selectRandaoRegistrations(
+      final BeaconState state, final SchemaDefinitions schemaDefinitions, final SpecConfig config) {
+    final var pool =
+        randaoRegistrationPool.orElseThrow(
+            () -> new IllegalStateException("RANDAO registration pool is not configured"));
+    final var schema =
+        BeaconBlockBodySchemaEip8321.required(schemaDefinitions.getBeaconBlockBodySchema())
+            .getRandaoCommitmentRegistrationsSchema();
+    final int max = SpecConfigEip8321.required(config).getMaxRandaoCommitmentRegistrations();
+    return schema.createFromElements(selectRandaoRegistrations(spec, state, pool, max));
+  }
+
+  static List<SignedRandaoCommitmentRegistration> selectRandaoRegistrations(
+      final Spec spec,
+      final BeaconState state,
+      final OperationPool<SignedRandaoCommitmentRegistration> pool,
+      final int max) {
+    final var specVersion = spec.atSlot(state.getSlot());
+    final List<SignedRandaoCommitmentRegistration> selected = new ArrayList<>();
+    final Set<UInt64> indices = new HashSet<>();
+    for (final SignedRandaoCommitmentRegistration registration : pool.getAll()) {
+      if (selected.size() >= max) {
+        break;
+      }
+      if (!indices.contains(registration.getValidatorId())
+          && specVersion
+              .getOperationValidator()
+              .validateRandaoCommitmentRegistration(
+                  state.getFork(), state, registration.getMessage())
+              .isEmpty()
+          && specVersion
+              .operationSignatureVerifier()
+              .verifyRandaoCommitmentRegistrationSignature(
+                  state, registration, BLSSignatureVerifier.SIMPLE)) {
+        selected.add(registration);
+        indices.add(registration.getValidatorId());
+      }
+    }
+    return selected;
   }
 
   private SszList<SignedVoluntaryExit> getVoluntaryExitsForBlock(
