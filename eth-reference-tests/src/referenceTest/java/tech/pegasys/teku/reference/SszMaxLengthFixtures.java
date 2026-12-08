@@ -90,7 +90,33 @@ public class SszMaxLengthFixtures {
               "gloas - mainnet - sanity/blocks - invalid_too_many_deposits",
               "gloas - mainnet - sanity/blocks - invalid_too_many_payload_attestations",
               "gloas - mainnet - sanity/blocks - invalid_too_many_proposer_slashings",
-              "gloas - mainnet - sanity/blocks - invalid_too_many_voluntary_exits"));
+              "gloas - mainnet - sanity/blocks - invalid_too_many_voluntary_exits",
+              // EIP-8321 mainnet
+              "eip8321 - mainnet - networking/gossip_beacon_block - gossip_beacon_block__reject_too_many_attestations",
+              "eip8321 - mainnet - networking/gossip_beacon_block - gossip_beacon_block__reject_too_many_attester_slashings",
+              "eip8321 - mainnet - networking/gossip_beacon_block - gossip_beacon_block__reject_too_many_bls_to_execution_changes",
+              "eip8321 - mainnet - networking/gossip_beacon_block - gossip_beacon_block__reject_too_many_parent_builder_deposit_requests",
+              "eip8321 - mainnet - networking/gossip_beacon_block - gossip_beacon_block__reject_too_many_parent_builder_exit_requests",
+              "eip8321 - mainnet - networking/gossip_beacon_block - gossip_beacon_block__reject_too_many_parent_consolidation_requests",
+              "eip8321 - mainnet - networking/gossip_beacon_block - gossip_beacon_block__reject_too_many_parent_withdrawal_requests",
+              "eip8321 - mainnet - networking/gossip_beacon_block - gossip_beacon_block__reject_too_many_payload_attestations",
+              "eip8321 - mainnet - networking/gossip_beacon_block - gossip_beacon_block__reject_too_many_proposer_slashings",
+              "eip8321 - mainnet - networking/gossip_beacon_block - gossip_beacon_block__reject_too_many_voluntary_exits",
+              "eip8321 - mainnet - networking/gossip_execution_payload_envelope - gossip_execution_payload_envelope__reject_too_many_builder_deposit_requests",
+              "eip8321 - mainnet - networking/gossip_execution_payload_envelope - gossip_execution_payload_envelope__reject_too_many_builder_exit_requests",
+              "eip8321 - mainnet - networking/gossip_execution_payload_envelope - gossip_execution_payload_envelope__reject_too_many_consolidation_requests",
+              "eip8321 - mainnet - networking/gossip_execution_payload_envelope - gossip_execution_payload_envelope__reject_too_many_withdrawal_requests",
+              "eip8321 - mainnet - networking/gossip_execution_payload_envelope - gossip_execution_payload_envelope__reject_too_many_withdrawals",
+              "eip8321 - mainnet - operations/parent_execution_payload - invalid_too_many_builder_deposit_requests",
+              "eip8321 - mainnet - operations/parent_execution_payload - invalid_too_many_builder_exit_requests",
+              "eip8321 - mainnet - operations/parent_execution_payload - invalid_too_many_consolidation_requests",
+              "eip8321 - mainnet - operations/parent_execution_payload - invalid_too_many_withdrawal_requests",
+              "eip8321 - mainnet - sanity/blocks - invalid_too_many_attestations",
+              "eip8321 - mainnet - sanity/blocks - invalid_too_many_attester_slashings",
+              "eip8321 - mainnet - sanity/blocks - invalid_too_many_bls_to_execution_changes",
+              "eip8321 - mainnet - sanity/blocks - invalid_too_many_payload_attestations",
+              "eip8321 - mainnet - sanity/blocks - invalid_too_many_proposer_slashings",
+              "eip8321 - mainnet - sanity/blocks - invalid_too_many_voluntary_exits"));
 
   private final Set<String> fixtures;
 

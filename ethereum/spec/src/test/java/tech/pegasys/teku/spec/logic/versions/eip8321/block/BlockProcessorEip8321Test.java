@@ -1,7 +1,13 @@
 package tech.pegasys.teku.spec.logic.versions.eip8321.block;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
+import org.apache.tuweni.bytes.Bytes48;
 import org.junit.jupiter.api.Test;
 import tech.pegasys.teku.bls.BLS;
 import tech.pegasys.teku.bls.BLSKeyPair;
@@ -10,7 +16,9 @@ import tech.pegasys.teku.bls.BLSSignature;
 import tech.pegasys.teku.bls.BLSSignatureVerifier;
 import tech.pegasys.teku.bls.BLSTestUtil;
 import tech.pegasys.teku.infrastructure.async.SafeFuture;
+import tech.pegasys.teku.infrastructure.bytes.Bytes4;
 import tech.pegasys.teku.infrastructure.crypto.Hash;
+import tech.pegasys.teku.infrastructure.ssz.SszData;
 import tech.pegasys.teku.infrastructure.ssz.SszList;
 import tech.pegasys.teku.infrastructure.ssz.primitive.SszBytes32;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
@@ -20,21 +28,34 @@ import tech.pegasys.teku.spec.cache.IndexedAttestationCache;
 import tech.pegasys.teku.spec.constants.Domain;
 import tech.pegasys.teku.spec.datastructures.blocks.BeaconBlock;
 import tech.pegasys.teku.spec.datastructures.blocks.SignedBeaconBlock;
+import tech.pegasys.teku.spec.datastructures.blocks.SignedBlockAndState;
 import tech.pegasys.teku.spec.datastructures.blocks.blockbody.BeaconBlockBody;
 import tech.pegasys.teku.spec.datastructures.blocks.blockbody.versions.eip8321.BeaconBlockBodyBuilderEip8321;
 import tech.pegasys.teku.spec.datastructures.blocks.blockbody.versions.eip8321.BeaconBlockBodyEip8321;
 import tech.pegasys.teku.spec.datastructures.blocks.blockbody.versions.eip8321.BeaconBlockBodySchemaEip8321;
+import tech.pegasys.teku.spec.datastructures.epbs.versions.gloas.ExecutionPayloadBid;
+import tech.pegasys.teku.spec.datastructures.execution.ExecutionRequests;
+import tech.pegasys.teku.spec.datastructures.execution.ExecutionRequestsSchema;
+import tech.pegasys.teku.spec.datastructures.execution.versions.electra.DepositRequest;
 import tech.pegasys.teku.spec.datastructures.operations.PendingRandaoCommitment;
 import tech.pegasys.teku.spec.datastructures.operations.RandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.SignedRandaoCommitmentRegistration;
+import tech.pegasys.teku.spec.datastructures.state.ForkData;
+import tech.pegasys.teku.spec.datastructures.state.Fork;
+import tech.pegasys.teku.spec.datastructures.state.ForkInfo;
 import tech.pegasys.teku.spec.datastructures.state.Validator;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.eip8321.BeaconStateEip8321;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.eip8321.MutableBeaconStateEip8321;
+import tech.pegasys.teku.spec.generator.ChainBuilder;
+import tech.pegasys.teku.spec.logic.common.statetransition.blockvalidator.BatchSignatureVerifierImpl;
 import tech.pegasys.teku.spec.logic.common.statetransition.blockvalidator.BlockValidationResult;
 import tech.pegasys.teku.spec.logic.common.statetransition.exceptions.BlockProcessingException;
 import tech.pegasys.teku.spec.logic.common.util.HashChainRandaoUtil;
+import tech.pegasys.teku.spec.signatures.SigningRootUtil;
 import tech.pegasys.teku.spec.util.DataStructureUtil;
+import tech.pegasys.teku.storage.storageSystem.InMemoryStorageSystemBuilder;
+import tech.pegasys.teku.storage.storageSystem.StorageSystem;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -286,6 +307,93 @@ class BlockProcessorEip8321Test {
             blockProcessor.verifyRandao(state, block, BLSSignatureVerifier.SIMPLE);
 
         assertThat(result.isValid()).isTrue();
+    }
+
+    @Test
+    void independentRegistrationSigningVectorsUseGenesisFork() throws Exception {
+        final JsonNode vectors = new ObjectMapper().readTree(
+            getClass().getResourceAsStream("/eip8321-registration-signing/vectors.json"));
+        final Bytes32 genesisRoot = Bytes32.fromHexString("0x" + vectors.get("genesis_validators_root").asText());
+        final Bytes4 genesisVersion = Bytes4.fromHexString("0x" + vectors.get("genesis_fork_version").asText());
+        final Bytes4 currentVersion = Bytes4.fromHexString("0x" + vectors.get("current_fork_version").asText());
+        assertThat(spec.getGenesisSpecConfig().getGenesisForkVersion()).isEqualTo(genesisVersion);
+        assertThat(currentVersion).isNotEqualTo(genesisVersion);
+        final BLSPublicKey publicKey = BLSPublicKey.fromBytesCompressed(
+            Bytes48.fromHexString("0x" + vectors.get("public_key").asText()));
+        final BeaconStateEip8321 state = setValidatorPubKey(
+                createStateWithProposer(proposerKeyPair, Bytes32.ZERO), 1, publicKey)
+            .updatedEip8321(mutable -> {
+                mutable.setGenesisValidatorsRoot(genesisRoot);
+                mutable.setFork(new Fork(genesisVersion, currentVersion, UInt64.ZERO));
+            });
+        final RandaoCommitmentRegistration registration = new RandaoCommitmentRegistration(
+            UInt64.ONE, Bytes32.fromHexString("0x" + vectors.get("commitment").asText()));
+        final Bytes signingRoot = new SigningRootUtil(spec)
+            .signingRootForRandaoCommitmentRegistration(registration, state.getGenesisValidatorsRoot());
+        assertThat(registration.hashTreeRoot()).isEqualTo(Bytes32.fromHexString("0x" + vectors.get("message_root").asText()));
+        assertThat(signingRoot).isEqualTo(Bytes32.fromHexString("0x" + vectors.get("genesis").get("signing_root").asText()));
+        for (final String variant : List.of("genesis", "current", "old_domain")) {
+            final BLSSignature signature = BLSSignature.fromBytesCompressed(
+                Bytes.fromHexString("0x" + vectors.get(variant).get("signature").asText()));
+            final boolean expected = variant.equals("genesis");
+            // This is the same root and verifier used by registration gossip.
+            assertThat(BLSSignatureVerifier.SIMPLE.verify(publicKey, signingRoot, signature))
+                .as(variant).isEqualTo(expected);
+            final SignedRandaoCommitmentRegistration signed =
+                new SignedRandaoCommitmentRegistration(registration, signature);
+            assertThat(blockProcessor.verifyRandaoCommitmentRegistrationsPreProcessing(
+                    state, createRegistrationsList(signed), BLSSignatureVerifier.SIMPLE).isValid())
+                .as(variant).isEqualTo(expected);
+        }
+    }
+
+    @Test
+    void registrationSigningDomainAndBlockVerification() {
+        final BeaconStateEip8321 state = createStateWithProposer(proposerKeyPair, Bytes32.ZERO);
+        final BLSKeyPair keyPair = BLSTestUtil.randomKeyPair(100);
+        final BeaconStateEip8321 stateWithValidator = setValidatorPubKey(state, 1, keyPair);
+        final RandaoCommitmentRegistration registration =
+            new RandaoCommitmentRegistration(UInt64.ONE, dataStructureUtil.randomBytes32());
+        final Bytes32 forkDataRoot =
+            new ForkData(
+                    spec.getGenesisSpec().getConfig().getGenesisForkVersion(),
+                    stateWithValidator.getGenesisValidatorsRoot())
+                .hashTreeRoot();
+        final Bytes32 expectedDomain =
+            Bytes32.wrap(Bytes.concatenate(Bytes.fromHexString("0x0F000000"), forkDataRoot.slice(0, 28)));
+        final Bytes expectedRoot =
+            spec.getGenesisSpec().miscHelpers().computeSigningRoot(registration, expectedDomain);
+        assertThat(
+                new SigningRootUtil(spec)
+                    .signingRootForRandaoCommitmentRegistration(
+                        registration, stateWithValidator.getGenesisValidatorsRoot()))
+            .isEqualTo(expectedRoot);
+        assertThat(Domain.RANDAO).isEqualTo(Bytes4.fromHexString("0x02000000"));
+        assertThat(Domain.INCLUSION_LIST_COMMITTEE).isEqualTo(Bytes4.fromHexString("0x10000000"));
+        assertThat(Domain.BUILDER_DEPOSIT).isEqualTo(Bytes4.fromHexString("0x0E000000"));
+
+        final SignedRandaoCommitmentRegistration valid =
+            new SignedRandaoCommitmentRegistration(
+                registration, BLS.sign(keyPair.getSecretKey(), expectedRoot));
+        final Bytes32 oldDomain =
+            Bytes32.wrap(Bytes.concatenate(Bytes.fromHexString("0x11000000"), forkDataRoot.slice(0, 28)));
+        final SignedRandaoCommitmentRegistration old =
+            new SignedRandaoCommitmentRegistration(
+                registration,
+                BLS.sign(
+                    keyPair.getSecretKey(),
+                    spec.getGenesisSpec().miscHelpers().computeSigningRoot(registration, oldDomain)));
+        assertThat(
+                blockProcessor
+                    .verifyRandaoCommitmentRegistrationsPreProcessing(
+                        stateWithValidator, createRegistrationsList(valid), BLSSignatureVerifier.SIMPLE)
+                    .isValid())
+            .isTrue();
+        final BlockValidationResult oldResult =
+            blockProcessor.verifyRandaoCommitmentRegistrationsPreProcessing(
+                stateWithValidator, createRegistrationsList(old), BLSSignatureVerifier.SIMPLE);
+        assertThat(oldResult.isValid()).isFalse();
+        assertThat(oldResult.getFailureReason()).contains("signature is invalid");
     }
 
     @Test
@@ -684,6 +792,214 @@ class BlockProcessorEip8321Test {
         assertOperationRejected(state, "already has a pending registration", registration);
     }
 
+    @Test
+    void processUnsignedBlock_passesSuppliedVerifierToRegistration() throws Exception {
+        final Spec spec = TestSpecFactory.createMinimalWithEip8321ForkEpoch(UInt64.ONE);
+        final StorageSystem storageSystem = InMemoryStorageSystemBuilder.buildDefault(16, spec);
+        final ChainBuilder chainBuilder = storageSystem.chainBuilder();
+        storageSystem.chainUpdater().initializeGenesis();
+        final SignedBlockAndState parent = storageSystem.chainUpdater().advanceChainUntil(2);
+        final UInt64 slot = spec.computeStartSlotAtEpoch(UInt64.ONE);
+        final BlockProcessorEip8321 blockProcessor =
+            (BlockProcessorEip8321) spec.getBlockProcessor(slot);
+        final BeaconState preState = spec.processSlots(parent.getState(), slot);
+        final BLSKeyPair key = chainBuilder.getValidatorKeys().get(1);
+        final Bytes32 commitment = dataStructureUtil.randomBytes32();
+        final SignedRandaoCommitmentRegistration registration =
+            createSignedRegistration(preState, key, 1, commitment);
+        final BeaconBlock block =
+            withRegistration(chainBuilder.generateBlockAtSlot(slot).getBlock().getMessage(), registration);
+        final BLSSignatureVerifier verifier = mock(BLSSignatureVerifier.class);
+        when(verifier.verify(any(BLSPublicKey.class), any(), any())).thenReturn(true);
+
+        final BeaconStateEip8321 postState =
+            BeaconStateEip8321.required(
+                blockProcessor.processUnsignedBlock(
+                    preState, block, IndexedAttestationCache.NOOP, verifier, Optional.empty()));
+
+        verify(verifier).verify(eq(key.getPublicKey()), any(), eq(registration.getSignature()));
+        assertThat(postState.getPendingRandaoCommitments()).hasSize(1);
+        assertThat(postState.getPendingRandaoCommitments().get(0).getValidatorIndex())
+            .isEqualTo(UInt64.ONE);
+        assertThat(postState.getPendingRandaoCommitments().get(0).getCommitment())
+            .isEqualTo(commitment);
+        assertThat(BeaconStateEip8321.required(preState).getPendingRandaoCommitments()).isEmpty();
+    }
+
+    @Test
+    void processBlock_parentDepositIsProcessedBeforeNewValidatorRegistration() throws Exception {
+        final Spec spec = TestSpecFactory.createMinimalWithEip8321ForkEpoch(UInt64.ONE);
+        final StorageSystem storageSystem = InMemoryStorageSystemBuilder.buildDefault(16, spec);
+        final ChainBuilder chainBuilder = storageSystem.chainBuilder();
+        storageSystem.chainUpdater().initializeGenesis();
+        final SignedBlockAndState parent = storageSystem.chainUpdater().advanceChainUntil(2);
+        final UInt64 slot = spec.computeStartSlotAtEpoch(UInt64.ONE);
+        final BlockProcessorEip8321 processor = (BlockProcessorEip8321) spec.getBlockProcessor(slot);
+        final BeaconStateEip8321 originalState =
+            BeaconStateEip8321.required(spec.processSlots(parent.getState(), slot));
+        final BeaconBlock originalBlock = chainBuilder.generateBlockAtSlot(slot).getBlock().getMessage();
+        final BeaconBlockBodyEip8321 originalBody = BeaconBlockBodyEip8321.required(originalBlock.getBody());
+        final DepositRequest deposit = dataStructureUtil.randomDepositRequestWithValidSignature(UInt64.valueOf(123));
+        final ExecutionRequests requests =
+            ((ExecutionRequestsSchema<?>) originalBody.getParentExecutionRequests().getSchema())
+                .createBuilder().deposits(List.of(deposit)).build();
+        final ExecutionPayloadBid parentBid = originalState.getLatestExecutionPayloadBid();
+        final List<SszData> bidFields = new ArrayList<>();
+        for (int i = 0; i < parentBid.size(); i++) {
+            bidFields.add(parentBid.get(i));
+        }
+        bidFields.set(2, SszBytes32.of(originalBody.getSignedExecutionPayloadBid().getMessage().getParentBlockHash()));
+        bidFields.set(11, SszBytes32.of(requests.hashTreeRoot()));
+        final BeaconStateEip8321 preState = originalState.updatedEip8321(
+            state -> state.setLatestExecutionPayloadBid(parentBid.getSchema().createFromFieldValues(bidFields)));
+        final int validatorCount = preState.getValidators().size();
+        final SignedRandaoCommitmentRegistration registration =
+            createSignedRegistration(preState, BLSTestUtil.randomKeyPair(1002), validatorCount,
+                dataStructureUtil.randomBytes32());
+        final BLSKeyPair existingKey = chainBuilder.getValidatorKeys().get(1);
+        final SignedRandaoCommitmentRegistration existingRegistration =
+            createSignedRegistration(preState, existingKey, 1, dataStructureUtil.randomBytes32());
+        final List<SszData> bodyFields = new ArrayList<>();
+        for (int i = 0; i < originalBody.size(); i++) {
+            bodyFields.add(originalBody.get(i));
+        }
+        bodyFields.set(12, requests);
+        bodyFields.set(14, createRegistrationsList(existingRegistration, registration));
+        final BeaconBlock block = new BeaconBlock(
+            originalBlock.getSchema(), slot, originalBlock.getProposerIndex(),
+            originalBlock.getParentRoot(), originalBlock.getStateRoot(),
+            originalBody.getSchema().createFromFieldValues(bodyFields));
+        final MutableBeaconStateEip8321 candidate = preState.createWritableCopy();
+        final int pendingDeposits = candidate.getPendingDeposits().size();
+        final BLSSignatureVerifier verifier = mock(BLSSignatureVerifier.class);
+        when(verifier.verify(any(BLSPublicKey.class), any(), any()))
+            .thenAnswer(invocation -> {
+                assertThat(candidate.getPendingDeposits()).hasSize(pendingDeposits + 1);
+                return true;
+            });
+
+        assertThat(preState.getLatestExecutionPayloadBid().getExecutionRequestsRoot())
+            .isEqualTo(requests.hashTreeRoot());
+        assertThatThrownBy(() -> processor.processBlock(
+            candidate, block, IndexedAttestationCache.NOOP, verifier, Optional.empty()))
+            .isInstanceOf(BlockProcessingException.class)
+            .hasMessageContaining("Invalid validator index");
+        verify(verifier).verify(eq(existingKey.getPublicKey()), any(), eq(existingRegistration.getSignature()));
+        assertThat(candidate.getPendingDeposits()).hasSize(pendingDeposits + 1);
+        assertThat(candidate.getPendingDeposits().get(pendingDeposits).getPublicKey()).isEqualTo(deposit.getPubkey());
+        assertThat(candidate.getPendingDeposits().get(pendingDeposits).getSlot()).isEqualTo(slot);
+        assertThat(candidate.getValidators()).hasSize(validatorCount);
+        assertThat(candidate.getRandaoCommitments()).hasSize(validatorCount);
+        assertThat(candidate.getPendingRandaoCommitments()).isEmpty();
+
+        bodyFields.set(14, createRegistrationsList(existingRegistration));
+        final BeaconBlock validBlock = new BeaconBlock(
+            originalBlock.getSchema(), slot, originalBlock.getProposerIndex(),
+            originalBlock.getParentRoot(), originalBlock.getStateRoot(),
+            originalBody.getSchema().createFromFieldValues(bodyFields));
+        final BeaconStateEip8321 postState = BeaconStateEip8321.required(
+            processor.processUnsignedBlock(preState, validBlock, IndexedAttestationCache.NOOP,
+                BLSSignatureVerifier.NOOP, Optional.empty()));
+        assertThat(postState.getPendingDeposits()).hasSize(pendingDeposits + 1);
+        assertThat(postState.getValidators()).hasSize(validatorCount);
+        assertThat(postState.getPendingRandaoCommitments()).hasSize(1);
+        assertThat(postState.getPendingRandaoCommitments().get(0).getValidatorIndex())
+            .isEqualTo(UInt64.ONE);
+    }
+
+    private BeaconBlock withRegistration(
+        final BeaconBlock original, final SignedRandaoCommitmentRegistration registration) {
+        final BeaconBlockBodyEip8321 body = BeaconBlockBodyEip8321.required(original.getBody());
+        final List<SszData> fields = new ArrayList<>();
+        for (int i = 0; i < body.size(); i++) {
+            fields.add(body.get(i));
+        }
+        fields.set(14, createRegistrationsList(registration));
+        return new BeaconBlock(
+            original.getSchema(), original.getSlot(), original.getProposerIndex(),
+            original.getParentRoot(), original.getStateRoot(),
+            body.getSchema().createFromFieldValues(fields));
+    }
+
+    @Test
+    void processAndValidateBlock_rejectsInvalidRegistrationAtBatchFinalization() throws Exception {
+        final Spec spec = TestSpecFactory.createMinimalWithEip8321ForkEpoch(UInt64.ONE);
+        final StorageSystem storageSystem = InMemoryStorageSystemBuilder.buildDefault(16, spec);
+        final ChainBuilder chainBuilder = storageSystem.chainBuilder();
+        storageSystem.chainUpdater().initializeGenesis();
+        final SignedBlockAndState parent = storageSystem.chainUpdater().advanceChainUntil(2);
+        final UInt64 slot = spec.computeStartSlotAtEpoch(UInt64.ONE);
+        final BlockProcessorEip8321 blockProcessor =
+            (BlockProcessorEip8321) spec.getBlockProcessor(slot);
+        final BeaconState preState = spec.processSlots(parent.getState(), slot);
+        final Bytes32 preStateRoot = preState.hashTreeRoot();
+        final SignedRandaoCommitmentRegistration invalidRegistration =
+            createSignedRegistration(preState, BLSTestUtil.randomKeyPair(1001), 1,
+                dataStructureUtil.randomBytes32());
+        final BeaconBlock block =
+            withRegistration(chainBuilder.generateBlockAtSlot(slot).getBlock().getMessage(),
+                invalidRegistration);
+        final BatchSignatureVerifierImpl verifier = new BatchSignatureVerifierImpl();
+        final BeaconState candidate =
+            blockProcessor.processUnsignedBlock(
+                preState, block, IndexedAttestationCache.NOOP, verifier, Optional.empty());
+        assertThat(BeaconStateEip8321.required(candidate).getPendingRandaoCommitments()).hasSize(1);
+        assertThat(verifier.batchVerify()).isFalse();
+
+        final BeaconBlock rootedBlock = block.withStateRoot(candidate.hashTreeRoot());
+        final ForkInfo forkInfo = new ForkInfo(preState.getFork(), preState.getGenesisValidatorsRoot());
+        final BLSSignature blockSignature =
+            chainBuilder.sign(rootedBlock.getProposerIndex().intValue(),
+                signer -> signer.signBlock(rootedBlock, forkInfo));
+        final SignedBeaconBlock signedBlock = SignedBeaconBlock.create(spec, rootedBlock, blockSignature);
+        final BatchSignatureVerifierImpl fullBlockVerifier = new BatchSignatureVerifierImpl();
+        final BeaconState provisional =
+            blockProcessor.processAndValidateBlock(
+                signedBlock, preState, IndexedAttestationCache.NOOP, fullBlockVerifier, Optional.empty());
+        assertThat(provisional.hashTreeRoot()).isEqualTo(rootedBlock.getStateRoot());
+        assertThat(BeaconStateEip8321.required(provisional).getPendingRandaoCommitments()).hasSize(1);
+        assertThat(fullBlockVerifier.batchVerify()).isFalse();
+
+        assertThatThrownBy(
+                () -> blockProcessor.processAndValidateBlock(
+                    signedBlock, preState, IndexedAttestationCache.NOOP, Optional.empty()))
+            .hasMessageContaining("Batch signature verification failed");
+        assertThat(preState.hashTreeRoot()).isEqualTo(preStateRoot);
+        assertThat(BeaconStateEip8321.required(preState).getPendingRandaoCommitments()).isEmpty();
+    }
+
+    @Test
+    void processOperations_invalidRegistrationIsProvisionalUntilBatchVerification()
+        throws BlockProcessingException {
+        final BLSKeyPair validatorKeyPair = BLSTestUtil.randomKeyPair(100);
+        final BeaconStateEip8321 state =
+            setValidatorPubKey(createStateWithProposer(proposerKeyPair, Bytes32.ZERO), 1, validatorKeyPair);
+        final Bytes32 commitment = dataStructureUtil.randomBytes32();
+        final SignedRandaoCommitmentRegistration registration =
+            createSignedRegistration(state, BLSTestUtil.randomKeyPair(101), 1, commitment);
+        final MutableBeaconStateEip8321 candidate = state.createWritableCopy();
+        final BatchSignatureVerifierImpl verifier = new BatchSignatureVerifierImpl();
+
+        blockProcessor.processOperationsWithSignatureVerifier(
+            candidate, createBlockBody(BLSSignature.infinity(), Bytes32.ZERO, registration),
+            IndexedAttestationCache.NOOP, () -> null, UInt64.ZERO, verifier);
+
+        assertThat(candidate.getPendingRandaoCommitments()).hasSize(1);
+        assertThat(candidate.getPendingRandaoCommitments().get(0).getCommitment()).isEqualTo(commitment);
+        assertThat(verifier.batchVerify()).isFalse();
+        assertThat(state.getPendingRandaoCommitments()).isEmpty();
+
+        final MutableBeaconStateEip8321 validCandidate = state.createWritableCopy();
+        final BatchSignatureVerifierImpl validVerifier = new BatchSignatureVerifierImpl();
+        final SignedRandaoCommitmentRegistration validRegistration =
+            createSignedRegistration(state, validatorKeyPair, 1, commitment);
+        blockProcessor.processOperationsWithSignatureVerifier(
+            validCandidate, createBlockBody(BLSSignature.infinity(), Bytes32.ZERO, validRegistration),
+            IndexedAttestationCache.NOOP, () -> null, UInt64.ZERO, validVerifier);
+        assertThat(validCandidate.getPendingRandaoCommitments()).hasSize(1);
+        assertThat(validVerifier.batchVerify()).isTrue();
+    }
+
     private void assertOperationRejected(
         final BeaconStateEip8321 state, final String reason,
         final SignedRandaoCommitmentRegistration... registrations) {
@@ -702,12 +1018,17 @@ class BlockProcessorEip8321Test {
 
     private BeaconStateEip8321 setValidatorPubKey(
         final BeaconStateEip8321 state, final int validatorIndex, final BLSKeyPair keyPair) {
+        return setValidatorPubKey(state, validatorIndex, keyPair.getPublicKey());
+    }
+
+    private BeaconStateEip8321 setValidatorPubKey(
+        final BeaconStateEip8321 state, final int validatorIndex, final BLSPublicKey publicKey) {
         return state.updatedEip8321(
             mutableState -> {
                 final Validator current = mutableState.getValidators().get(validatorIndex);
                 final Validator updated =
                     new Validator(
-                        keyPair.getPublicKey(),
+                        publicKey,
                         current.getWithdrawalCredentials(),
                         current.getEffectiveBalance(),
                         current.isSlashed(),
