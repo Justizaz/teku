@@ -33,7 +33,7 @@ import tech.pegasys.teku.spec.schemas.SchemaDefinitions;
 
 public class AttestationUtilPhase0 extends AttestationUtil {
 
-  private static final UInt64 MAX_FUTURE_SLOT_ALLOWANCE = UInt64.valueOf(3);
+  protected static final UInt64 MAX_FUTURE_SLOT_ALLOWANCE = UInt64.valueOf(3);
 
   public AttestationUtilPhase0(
       final SpecConfig specConfig,

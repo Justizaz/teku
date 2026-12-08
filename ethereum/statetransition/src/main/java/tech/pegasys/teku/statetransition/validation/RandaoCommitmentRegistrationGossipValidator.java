@@ -91,7 +91,7 @@ public class RandaoCommitmentRegistrationGossipValidator {
       return ignore("Pending registration for validator %s", index);
     }
     if (!eipState.getRandaoCommitments().get(index.intValue()).get().isZero()) {
-      return reject("Already registered validator %s", index);
+      return ignore("Already registered validator %s", index);
     }
     if (!BLSSignatureVerifier.SIMPLE.verify(
         state.getValidators().get(index.intValue()).getPublicKey(),

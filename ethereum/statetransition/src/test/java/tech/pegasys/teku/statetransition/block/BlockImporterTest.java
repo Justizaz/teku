@@ -58,6 +58,7 @@ import tech.pegasys.teku.spec.datastructures.operations.SignedBlsToExecutionChan
 import tech.pegasys.teku.spec.datastructures.operations.SignedRandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.state.Checkpoint;
 import tech.pegasys.teku.spec.datastructures.state.CheckpointState;
+import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
 import tech.pegasys.teku.spec.executionlayer.ExecutionLayerChannel;
 import tech.pegasys.teku.spec.generator.AttestationGenerator;
 import tech.pegasys.teku.spec.generator.BlsToExecutionChangeGenerator;
@@ -693,6 +694,107 @@ public class BlockImporterTest {
   @Test
   void importBlock_failedRegistrationNotifications() {
     checkRegistrationNotification(false, false, false);
+  }
+
+  @SuppressWarnings("unchecked")
+  @Test
+  void importBlock_removesOnlyRegistrationsFromCanonicalBlocks() {
+    final ForkChoice forkChoice = mock(ForkChoice.class);
+    final BlockImporter importer =
+        new BlockImporter(
+            asyncRunner,
+            spec,
+            receivedBlockEventsChannelPublisher,
+            recentChainData,
+            forkChoice,
+            weakSubjectivityValidator,
+            ExecutionLayerChannel.NOOP);
+    final Spec eipSpec = TestSpecFactory.createMinimalEip8321();
+    final DataStructureUtil data = new DataStructureUtil(eipSpec);
+    final BeaconBlockBodySchemaEip8321<?> schema =
+        BeaconBlockBodySchemaEip8321.required(
+            eipSpec.atSlot(UInt64.ONE).getSchemaDefinitions().getBeaconBlockBodySchema());
+    final OperationValidator<SignedRandaoCommitmentRegistration> validator =
+        mock(OperationValidator.class);
+    when(validator.validateForGossip(any()))
+        .thenReturn(SafeFuture.completedFuture(InternalValidationResult.ACCEPT));
+    when(validator.validateForBlockInclusion(any(), any())).thenReturn(Optional.empty());
+    final MappedOperationPool<SignedRandaoCommitmentRegistration> pool =
+        new MappedOperationPool<>(
+            "registrationSequenceTest",
+            metricsSystem,
+            __ -> schema.getRandaoCommitmentRegistrationsSchema(),
+            validator,
+            asyncRunner,
+            StubTimeProvider.withTimeInSeconds(1_000_000));
+    importer.subscribeToVerifiedBlockRandaoCommitmentRegistrations(pool::removeAll);
+
+    final SignedRandaoCommitmentRegistration canonical = registration(data, 1);
+    final SignedRandaoCommitmentRegistration rejected = registration(data, 2);
+    final SignedRandaoCommitmentRegistration noncanonical = registration(data, 3);
+    final SignedRandaoCommitmentRegistration unrelated = registration(data, 4);
+    for (final SignedRandaoCommitmentRegistration registration :
+        List.of(canonical, rejected, noncanonical, unrelated)) {
+      assertThat(safeJoin(pool.addLocal(registration))).isEqualTo(InternalValidationResult.ACCEPT);
+    }
+    final BeaconState state = mock(BeaconState.class);
+    when(state.getSlot()).thenReturn(UInt64.ONE);
+    localChainUpdater.setCurrentSlot(UInt64.ONE);
+
+    final SignedBeaconBlock rejectedBlock = registrationBlock(data, schema, rejected, 1);
+    when(forkChoice.onBlock(any(), any(), any(), any()))
+        .thenReturn(SafeFuture.completedFuture(BlockImportResult.FAILED_UNKNOWN_PARENT));
+    assertThat(safeJoin(importer.importBlock(rejectedBlock)).isSuccessful()).isFalse();
+    assertThat(pool.getItemsForBlock(state, 10))
+        .containsExactlyInAnyOrder(canonical, rejected, noncanonical, unrelated);
+
+    final SignedBeaconBlock noncanonicalBlock = registrationBlock(data, schema, noncanonical, 2);
+    final BlockImportResult noncanonicalResult = BlockImportResult.successful(noncanonicalBlock);
+    when(forkChoice.onBlock(any(), any(), any(), any()))
+        .thenReturn(SafeFuture.completedFuture(noncanonicalResult));
+    assertThat(safeJoin(importer.importBlock(noncanonicalBlock)).isBlockOnCanonicalChain())
+        .isFalse();
+    assertThat(pool.getItemsForBlock(state, 10))
+        .containsExactlyInAnyOrder(canonical, rejected, noncanonical, unrelated);
+
+    final SignedBeaconBlock canonicalBlock = registrationBlock(data, schema, canonical, 3);
+    final BlockImportResult canonicalResult = BlockImportResult.successful(canonicalBlock);
+    canonicalResult.markAsCanonical();
+    when(forkChoice.onBlock(any(), any(), any(), any()))
+        .thenReturn(SafeFuture.completedFuture(canonicalResult));
+    assertThat(safeJoin(importer.importBlock(canonicalBlock)).isBlockOnCanonicalChain()).isTrue();
+    assertThat(pool.getItemsForBlock(state, 10))
+        .containsExactlyInAnyOrder(rejected, noncanonical, unrelated);
+  }
+
+  private SignedRandaoCommitmentRegistration registration(
+      final DataStructureUtil data, final int id) {
+    return new SignedRandaoCommitmentRegistration(
+        new RandaoCommitmentRegistration(
+            UInt64.valueOf(id), Bytes32.fromHexStringLenient("0x0" + id)),
+        data.randomSignature());
+  }
+
+  private SignedBeaconBlock registrationBlock(
+      final DataStructureUtil data,
+      final BeaconBlockBodySchemaEip8321<?> schema,
+      final SignedRandaoCommitmentRegistration registration,
+      final int id) {
+    final SignedBeaconBlock block = mock(SignedBeaconBlock.class);
+    final BeaconBlock message = mock(BeaconBlock.class);
+    final BeaconBlockBody body =
+        data.randomBeaconBlockBody(
+            UInt64.ONE,
+            builder ->
+                builder.randaoCommitmentRegistrations(
+                    schema
+                        .getRandaoCommitmentRegistrationsSchema()
+                        .createFromElements(List.of(registration))));
+    when(block.getRoot()).thenReturn(Bytes32.fromHexStringLenient("0x0" + id));
+    when(block.getSlot()).thenReturn(UInt64.ONE);
+    when(block.getMessage()).thenReturn(message);
+    when(message.getBody()).thenReturn(body);
+    return block;
   }
 
   @SuppressWarnings("unchecked")

@@ -49,6 +49,9 @@ public class GossipTests {
           .put("networking/gossip_proposer_slashing", new GossipProposerSlashingTestExecutor())
           .put("networking/gossip_voluntary_exit", new GossipVoluntaryExitTestExecutor())
           .put(
+              "networking/gossip_randao_commitment_registration",
+              new GossipRandaoCommitmentRegistrationTestExecutor())
+          .put(
               "networking/gossip_payload_attestation_message",
               new GossipPayloadAttestationMessageTestExecutor())
           .put(

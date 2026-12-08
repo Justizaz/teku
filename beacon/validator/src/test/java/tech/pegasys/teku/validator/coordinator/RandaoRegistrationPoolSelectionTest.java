@@ -134,6 +134,12 @@ class RandaoRegistrationPoolSelectionTest {
     assertThat(
             BlockOperationSelectorFactory.selectRandaoRegistrations(spec, state, duplicates, 128))
         .containsExactly(registrations.get(2), registrations.get(3));
+
+    pool.removeAll(encoded);
+    final List<SignedRandaoCommitmentRegistration> nextBlock =
+        BlockOperationSelectorFactory.selectRandaoRegistrations(spec, state, pool, max);
+    assertThat(nextBlock).hasSize(2).doesNotHaveDuplicates().doesNotContainAnyElementsOf(selected);
+    assertThat(pool.getAll()).containsAll(nextBlock);
   }
 
   private SignedRandaoCommitmentRegistration sign(

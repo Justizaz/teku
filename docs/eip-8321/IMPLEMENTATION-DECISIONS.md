@@ -15,7 +15,7 @@ Use Ethereum Keccak-256, not FIPS SHA3-256 or SHA-2, for the two EIP-specific op
 - Chain link: `Keccak256(ASCII("HASH_CHAIN_RANDAO") || preimage)`, exactly 17 prefix bytes followed by a raw 32-byte reveal/preimage, 49 bytes total. There is no index, length encoding or other prefix or domain separator.
 - Mix update: `Keccak256(old_mix || reveal)`, exactly two raw 32-byte values in that order, 64 bytes total, without a prefix or additional encoding.
 
-The chain prefix and registration signing domain are distinct. The prefix distinguishes the 49-byte chain input from the unprefixed 64-byte mix input; it does not guarantee separation from arbitrary other Keccak uses or prevent collisions. Preserve historical zero-value handling and registration signature validation, including domain type `0x0F000000`, the genesis fork version and genesis validators root, using SSZ signing roots and BLS verification. Generate independent Keccak vectors; do not reuse historical BLAKE3 digest values.
+The chain prefix and registration signing domain are distinct. The prefix distinguishes the 49-byte chain input from the unprefixed 64-byte mix input; it does not guarantee separation from arbitrary other Keccak uses or prevent collisions. Preserve historical zero-value handling and registration signature validation, including domain type `0x11000000`, the genesis fork version and genesis validators root, using SSZ signing roots and BLS verification. Generate independent Keccak vectors; do not reuse historical BLAKE3 digest values.
 
 ## Approved SSZ schemas and upgrade
 

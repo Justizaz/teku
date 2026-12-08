@@ -17,6 +17,8 @@ import static ethereum.ckzg4844.CKZG4844JNI.BYTES_PER_CELL;
 import static ethereum.ckzg4844.CKZG4844JNI.BYTES_PER_COMMITMENT;
 
 import ethereum.ckzg4844.CKZG4844JNI;
+import ethereum.ckzg4844.CKZGException;
+import ethereum.ckzg4844.CKZGException.CKZGError;
 import ethereum.ckzg4844.CellsAndProofs;
 import java.util.List;
 import java.util.Optional;
@@ -205,6 +207,11 @@ final class CKZG4844 implements KZG {
               cellWithIdList.stream().map(cellWithIds -> cellWithIds.cell().bytes()).toList(),
               cellWithIdList.size() * BYTES_PER_CELL),
           CKZG4844Utils.flattenProofs(proofs));
+    } catch (final CKZGException ex) {
+      if (ex.getError() == CKZGError.C_KZG_BADARGS) {
+        return false;
+      }
+      throw new KZGException("Failed to verify cells with proofs", ex);
     } catch (final Exception ex) {
       throw new KZGException("Failed to verify cells with proofs, incorrect input", ex);
     }

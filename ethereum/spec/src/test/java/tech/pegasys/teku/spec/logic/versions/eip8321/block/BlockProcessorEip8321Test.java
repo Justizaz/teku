@@ -348,6 +348,43 @@ class BlockProcessorEip8321Test {
     }
 
     @Test
+    void mainnetFixtureRegistrationUsesSpecifiedDomain() {
+        final Spec mainnet = TestSpecFactory.createMainnetEip8321();
+        final BlockProcessorEip8321 mainnetProcessor =
+            (BlockProcessorEip8321) mainnet.getGenesisSpec().getBlockProcessor();
+        final Bytes32 genesisRoot = Bytes32.fromHexString(
+            "0xa133892d56776984a765447ef138af1afdba833bcf2ecc76680e4e4dbe57d2b2");
+        final BLSPublicKey publicKey = BLSPublicKey.fromBytesCompressed(Bytes48.fromHexString(
+            "0x97f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb"));
+        final BeaconStateEip8321 state = setValidatorPubKey(
+                createStateWithProposer(proposerKeyPair, Bytes32.ZERO), 0, publicKey)
+            .updatedEip8321(mutable -> mutable.setGenesisValidatorsRoot(genesisRoot));
+        final RandaoCommitmentRegistration registration = new RandaoCommitmentRegistration(
+            UInt64.ZERO, Bytes32.fromHexString(
+                "0xf9e0c2aa2fac662d8ae42f36deab358db9d6d56239766ec94e8ea6e8737422bb"));
+        final Bytes32 domain = mainnet.getGenesisSpec().miscHelpers().computeDomain(
+            Domain.DOMAIN_RANDAO_COMMITMENT_REGISTRATION, genesisRoot);
+        assertThat(domain).isEqualTo(Bytes32.fromHexString(
+            "0x11000000e6a0a79fb94dda6b3043a53b3caf510a56cbccd3acfd7dfab4e826e3"));
+        final Bytes root = new SigningRootUtil(mainnet)
+            .signingRootForRandaoCommitmentRegistration(registration, genesisRoot);
+        assertThat(root).isEqualTo(Bytes32.fromHexString(
+            "0x20f1c277b174fd6fa1e489f572f660de5003e3398b360169dc5a84370049cd4d"));
+        final BLSSignature fixtureSignature = BLSSignature.fromBytesCompressed(Bytes.fromHexString(
+            "0xa9ae9a53cdea138f3b596f3d38970161ca1f8ccedf21aef5922282c8427894f9c219fc8c7929361d7eee546ff3c251ff0ef85ef8b7f212e42c3e964fe41c8522bf74ef534741f6abcbe53ec992651c7eea2f975cbb0ad21e2ba9f8ce9c565d88"));
+        final BLSSignature oldDomainSignature = BLSSignature.fromBytesCompressed(Bytes.fromHexString(
+            "0x8bf7c646043174be965aae4d8cd9da69ba7cf44b58fa4f59d24dc0a7bb10224c6c6303f46c69691aa99f4a835da396900a4afff9393b3298c969566bc5ff94e22b865450ed444becae2c48131564f9b84eb9f3700dc9ca5ce5fff27918d2732a"));
+        assertThat(BLSSignatureVerifier.SIMPLE.verify(publicKey, root, fixtureSignature)).isTrue();
+        assertThat(BLSSignatureVerifier.SIMPLE.verify(publicKey, root, oldDomainSignature)).isFalse();
+        assertThat(mainnetProcessor.verifyRandaoCommitmentRegistrationsPreProcessing(
+                state, createRegistrationsList(new SignedRandaoCommitmentRegistration(registration, fixtureSignature)),
+                BLSSignatureVerifier.SIMPLE).isValid()).isTrue();
+        assertThat(mainnetProcessor.verifyRandaoCommitmentRegistrationsPreProcessing(
+                state, createRegistrationsList(new SignedRandaoCommitmentRegistration(registration, oldDomainSignature)),
+                BLSSignatureVerifier.SIMPLE).isValid()).isFalse();
+    }
+
+    @Test
     void registrationSigningDomainAndBlockVerification() {
         final BeaconStateEip8321 state = createStateWithProposer(proposerKeyPair, Bytes32.ZERO);
         final BLSKeyPair keyPair = BLSTestUtil.randomKeyPair(100);
@@ -360,7 +397,7 @@ class BlockProcessorEip8321Test {
                     stateWithValidator.getGenesisValidatorsRoot())
                 .hashTreeRoot();
         final Bytes32 expectedDomain =
-            Bytes32.wrap(Bytes.concatenate(Bytes.fromHexString("0x0F000000"), forkDataRoot.slice(0, 28)));
+            Bytes32.wrap(Bytes.concatenate(Bytes.fromHexString("0x11000000"), forkDataRoot.slice(0, 28)));
         final Bytes expectedRoot =
             spec.getGenesisSpec().miscHelpers().computeSigningRoot(registration, expectedDomain);
         assertThat(
@@ -376,7 +413,7 @@ class BlockProcessorEip8321Test {
             new SignedRandaoCommitmentRegistration(
                 registration, BLS.sign(keyPair.getSecretKey(), expectedRoot));
         final Bytes32 oldDomain =
-            Bytes32.wrap(Bytes.concatenate(Bytes.fromHexString("0x11000000"), forkDataRoot.slice(0, 28)));
+            Bytes32.wrap(Bytes.concatenate(Bytes.fromHexString("0x0F000000"), forkDataRoot.slice(0, 28)));
         final SignedRandaoCommitmentRegistration old =
             new SignedRandaoCommitmentRegistration(
                 registration,

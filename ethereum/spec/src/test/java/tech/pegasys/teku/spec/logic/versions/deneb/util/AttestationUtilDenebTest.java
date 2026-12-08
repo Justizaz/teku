@@ -14,8 +14,12 @@
 package tech.pegasys.teku.spec.logic.versions.deneb.util;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static tech.pegasys.teku.infrastructure.time.TimeUtilities.secondsToMillis;
 
+import java.util.Optional;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -24,6 +28,10 @@ import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.SpecMilestone;
 import tech.pegasys.teku.spec.SpecVersion;
 import tech.pegasys.teku.spec.TestSpecFactory;
+import tech.pegasys.teku.spec.datastructures.operations.Attestation;
+import tech.pegasys.teku.spec.datastructures.operations.AttestationData;
+import tech.pegasys.teku.spec.logic.common.helpers.MiscHelpers;
+import tech.pegasys.teku.spec.logic.common.util.AttestationUtil.SlotInclusionGossipValidationResult;
 
 public class AttestationUtilDenebTest {
 
@@ -34,6 +42,50 @@ public class AttestationUtilDenebTest {
 
   private final AttestationUtilDeneb attestationUtilDeneb =
       (AttestationUtilDeneb) SPEC_VERSION.getAttestationUtil();
+
+  @ParameterizedTest
+  @MethodSource("overflowingSlots")
+  void farFutureSlotIsIgnored(final UInt64 slot) {
+    final Attestation attestation = mock(Attestation.class);
+    final AttestationData data = mock(AttestationData.class);
+    when(attestation.getData()).thenReturn(data);
+    when(data.getSlot()).thenReturn(slot);
+    assertThat(
+            attestationUtilDeneb.performSlotInclusionGossipValidation(
+                attestation, UInt64.ONE, UInt64.valueOf(12000)))
+        .contains(SlotInclusionGossipValidationResult.IGNORE);
+  }
+
+  private static Stream<UInt64> overflowingSlots() {
+    return Stream.of(UInt64.MAX_VALUE, UInt64.MAX_VALUE.dividedBy(SECONDS_PER_SLOT));
+  }
+
+  @ParameterizedTest
+  @MethodSource("slotValidationBoundaries")
+  void slotValidationBoundaries(
+      final int slot, final long currentMillis, final SlotInclusionGossipValidationResult expected) {
+    final Attestation attestation = mock(Attestation.class);
+    final AttestationData data = mock(AttestationData.class);
+    when(attestation.getData()).thenReturn(data);
+    when(data.getSlot()).thenReturn(UInt64.valueOf(slot));
+    when(data.getEarliestSlotForForkChoice(any(MiscHelpers.class)))
+        .thenReturn(UInt64.valueOf(slot + 1));
+    assertThat(
+            attestationUtilDeneb.performSlotInclusionGossipValidation(
+                attestation, UInt64.ZERO, UInt64.valueOf(currentMillis)))
+        .isEqualTo(Optional.ofNullable(expected));
+  }
+
+  private static Stream<Arguments> slotValidationBoundaries() {
+    final long slot17 = 17L * SECONDS_PER_SLOT * 1000;
+    return Stream.of(
+        Arguments.of(17, slot17 - 501, SlotInclusionGossipValidationResult.SAVE_FOR_FUTURE),
+        Arguments.of(17, slot17 - 500, null),
+        Arguments.of(17, slot17, null),
+        Arguments.of(8, slot17, null),
+        Arguments.of(7, slot17, SlotInclusionGossipValidationResult.IGNORE),
+        Arguments.of(21, slot17, SlotInclusionGossipValidationResult.IGNORE));
+  }
 
   @ParameterizedTest
   @MethodSource("provideAttestationSlotIsAfterCurrentTimeArguments")

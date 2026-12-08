@@ -172,7 +172,7 @@ class RandaoCommitmentRegistrationGossipValidatorTest {
   @Test
   void acceptsRealSignatureAndIgnoresDuplicate() {
     assertThat(Domain.DOMAIN_RANDAO_COMMITMENT_REGISTRATION)
-        .isEqualTo(Bytes4.fromHexString("0x0F000000"));
+        .isEqualTo(Bytes4.fromHexString("0x11000000"));
     final SignedRandaoCommitmentRegistration signed =
         sign(0, commitment, key, state.getGenesisValidatorsRoot());
     assertThat(validator.validate(state, signed).isAccept()).isTrue();
@@ -208,7 +208,7 @@ class RandaoCommitmentRegistrationGossipValidatorTest {
     final Bytes32 oldDomain =
         spec.getGenesisSpec()
             .miscHelpers()
-            .computeDomain(Bytes4.fromHexString("0x11000000"), state.getGenesisValidatorsRoot());
+            .computeDomain(Bytes4.fromHexString("0x0F000000"), state.getGenesisValidatorsRoot());
     final SignedRandaoCommitmentRegistration old =
         new SignedRandaoCommitmentRegistration(
             valid.getMessage(),
@@ -282,8 +282,16 @@ class RandaoCommitmentRegistrationGossipValidatorTest {
                 m.getPendingRandaoCommitments()
                     .append(new PendingRandaoCommitment(UInt64.ZERO, commitment, UInt64.ONE)));
     assertThat(fresh.validate(pending, valid).isIgnore()).isTrue();
-    assertThat(fresh.validate(registered, valid).isReject()).isTrue();
+    assertThat(fresh.validate(registered, valid).isIgnore()).isTrue();
     assertThat(fresh.validate(state, valid).isAccept()).isTrue();
+  }
+
+  @Test
+  void alreadyRegisteredIsIgnoredWithoutPopulatingSeenCache() {
+    final SignedRandaoCommitmentRegistration valid =
+        sign(0, commitment, key, state.getGenesisValidatorsRoot());
+    assertThat(validator.validate(registered(state, 0), valid).isIgnore()).isTrue();
+    assertThat(validator.validate(state, valid).isAccept()).isTrue();
   }
 
   @Test

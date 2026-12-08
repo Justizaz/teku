@@ -15,7 +15,7 @@ commitment = bytes(range(32))
 genesis_root = bytes(range(32, 64))
 genesis_version = bytes.fromhex("00000001")
 current_version = bytes.fromhex("aabbccdd")
-domain_type = bytes.fromhex("0f000000")
+domain_type = bytes.fromhex("11000000")
 sha = lambda value: hashlib.sha256(value).digest()
 assert sha(b"abc").hex() == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 assert bls.SkToPk(1).hex() == (
@@ -37,5 +37,9 @@ result = {"secret_key": secret, "validator_index": index, "commitment": commitme
           "genesis_validators_root": genesis_root.hex(), "genesis_fork_version": genesis_version.hex(),
           "current_fork_version": current_version.hex(), "public_key": bls.SkToPk(secret).hex(),
           "message_root": message_root.hex(), "genesis": vector(genesis_version),
-          "current": vector(current_version), "old_domain": vector(genesis_version, bytes.fromhex("11000000"))}
+          "current": vector(current_version), "old_domain": vector(genesis_version, bytes.fromhex("0f000000"))}
+for variant in ("current", "old_domain"):
+    assert not bls.Verify(bytes.fromhex(result["public_key"]),
+                          bytes.fromhex(result["genesis"]["signing_root"]),
+                          bytes.fromhex(result[variant]["signature"]))
 Path(__file__).with_name("vectors.json").write_text(json.dumps(result, indent=2) + "\n")

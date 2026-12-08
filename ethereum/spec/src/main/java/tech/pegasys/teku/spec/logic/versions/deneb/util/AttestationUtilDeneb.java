@@ -51,6 +51,21 @@ public class AttestationUtilDeneb extends AttestationUtilPhase0 {
       final UInt64 currentTimeMillis) {
     final UInt64 attestationSlot = attestation.getData().getSlot();
     if (isAttestationSlotAfterCurrentTime(attestationSlot, genesisTimeSeconds, currentTimeMillis)) {
+      // Avoid converting an untrusted, potentially enormous slot to a timestamp.
+      final long minimumSlotDurationMillis =
+          Math.min(specConfig.getSlotDurationMillis(), specConfig.getSecondsPerSlot() * 1000L);
+      final UInt64 latestPossibleCurrentSlot =
+          currentTimeMillis.dividedBy(minimumSlotDurationMillis);
+      if (attestationSlot.isGreaterThan(latestPossibleCurrentSlot)
+          && attestationSlot
+              .minus(latestPossibleCurrentSlot)
+              .isGreaterThan(
+                  MAX_FUTURE_SLOT_ALLOWANCE.plus(1)
+                      .plus(
+                          specConfig.getMaximumGossipClockDisparity()
+                              / minimumSlotDurationMillis))) {
+        return Optional.of(SlotInclusionGossipValidationResult.IGNORE);
+      }
       return Optional.of(
           isFromFarFuture(attestation, genesisTimeSeconds, currentTimeMillis)
               ? SlotInclusionGossipValidationResult.IGNORE
@@ -68,10 +83,23 @@ public class AttestationUtilDeneb extends AttestationUtilPhase0 {
       final UInt64 attestationSlot,
       final UInt64 genesisTimeSeconds,
       final UInt64 currentTimeMillis) {
-    final UInt64 attestationSlotTimeMillis =
-        secondsToMillis(miscHelpers.computeTimeAtSlot(genesisTimeSeconds, attestationSlot));
-    return attestationSlotTimeMillis.isGreaterThan(
-        currentTimeMillis.plus(specConfig.getMaximumGossipClockDisparity()));
+    final UInt64 genesisTimeMillis = secondsToMillis(genesisTimeSeconds);
+    final long disparity = specConfig.getMaximumGossipClockDisparity();
+    if (currentTimeMillis.isLessThan(genesisTimeMillis)) {
+      final UInt64 untilGenesis = genesisTimeMillis.minus(currentTimeMillis);
+      if (untilGenesis.isGreaterThan(disparity)) {
+        return true;
+      }
+      return attestationSlot.isGreaterThan(
+          UInt64.valueOf(disparity)
+              .minus(untilGenesis)
+              .dividedBy(specConfig.getSecondsPerSlot() * 1000L));
+    }
+    final long slotMillis = specConfig.getSecondsPerSlot() * 1000L;
+    final UInt64 elapsed = currentTimeMillis.minus(genesisTimeMillis);
+    final UInt64 slot = elapsed.dividedBy(slotMillis);
+    final long remainder = elapsed.mod(slotMillis).longValue();
+    return attestationSlot.isGreaterThan(slot.plus((remainder + disparity) / slotMillis));
   }
 
   @VisibleForTesting
