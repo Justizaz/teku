@@ -92,22 +92,7 @@ public class BlockProcessorEip8321 extends BlockProcessorGloas {
         final SignedBeaconBlock block,
         final BLSSignatureVerifier signatureVerifier)
         throws BlockProcessingException {
-        final BlockValidationResult superResult =
-            super.validateBlockPreProcessing(preState, block, signatureVerifier);
-        if(!superResult.isValid()) {
-            return superResult;
-        }
-
-        final BeaconBlockBody blockBody = block.getMessage().getBody();
-        if(blockBody instanceof BeaconBlockBodyEip8321 eip8321Body) {
-            final SszList<SignedRandaoCommitmentRegistration> registrations =
-                eip8321Body.getRandaoCommitmentRegistrations();
-            if(!registrations.isEmpty()) {
-                return verifyRandaoCommitmentRegistrationsPreProcessing(
-                    preState, registrations, signatureVerifier);
-            }
-        }
-        return BlockValidationResult.SUCCESSFUL;
+        return super.validateBlockPreProcessing(preState, block, signatureVerifier);
     }
 
     public boolean isRandaoCommitmentRegistrationSignatureValid(
@@ -117,21 +102,22 @@ public class BlockProcessorEip8321 extends BlockProcessorGloas {
     }
 
     @Override
-    protected void processOperationsNoValidation(
+    protected void processOperationsWithSignatureVerifier(
         final MutableBeaconState state,
         final BeaconBlockBody body,
         final IndexedAttestationCache indexedAttestationCache,
         final Supplier<BeaconStateMutators.ValidatorExitContext> validatorExitContextSupplier,
-        final UInt64 parentSlot)
+        final UInt64 parentSlot,
+        final BLSSignatureVerifier signatureVerifier)
         throws BlockProcessingException {
-        super.processOperationsNoValidation(
-            state, body, indexedAttestationCache, validatorExitContextSupplier, parentSlot);
+        super.processOperationsWithSignatureVerifier(
+            state, body, indexedAttestationCache, validatorExitContextSupplier, parentSlot, signatureVerifier);
 
         if(body instanceof BeaconBlockBodyEip8321 eip8321Body) {
             safelyProcess(
                 () ->
                     processRandaoCommitmentRegistrations(
-                        state, eip8321Body.getRandaoCommitmentRegistrations()));
+                        state, eip8321Body.getRandaoCommitmentRegistrations(), signatureVerifier));
         }
     }
 
@@ -139,9 +125,17 @@ public class BlockProcessorEip8321 extends BlockProcessorGloas {
         final MutableBeaconState state,
         final SszList<SignedRandaoCommitmentRegistration> registrations)
         throws BlockProcessingException {
+        processRandaoCommitmentRegistrations(state, registrations, BLSSignatureVerifier.SIMPLE);
+    }
+
+    public void processRandaoCommitmentRegistrations(
+        final MutableBeaconState state,
+        final SszList<SignedRandaoCommitmentRegistration> registrations,
+        final BLSSignatureVerifier signatureVerifier)
+        throws BlockProcessingException {
         final BlockValidationResult result =
             verifyRandaoCommitmentRegistrationsPreProcessing(
-                state, registrations, BLSSignatureVerifier.SIMPLE);
+                state, registrations, signatureVerifier);
         if(!result.isValid()) {
             throw new BlockProcessingException(result.getFailureReason());
         }

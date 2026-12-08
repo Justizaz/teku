@@ -5,6 +5,7 @@ import org.apache.tuweni.bytes.Bytes32;
 import org.junit.jupiter.api.Test;
 import tech.pegasys.teku.bls.BLS;
 import tech.pegasys.teku.bls.BLSKeyPair;
+import tech.pegasys.teku.bls.BLSPublicKey;
 import tech.pegasys.teku.bls.BLSSignature;
 import tech.pegasys.teku.bls.BLSSignatureVerifier;
 import tech.pegasys.teku.bls.BLSTestUtil;
@@ -23,6 +24,7 @@ import tech.pegasys.teku.spec.datastructures.blocks.blockbody.BeaconBlockBody;
 import tech.pegasys.teku.spec.datastructures.blocks.blockbody.versions.eip8321.BeaconBlockBodyBuilderEip8321;
 import tech.pegasys.teku.spec.datastructures.blocks.blockbody.versions.eip8321.BeaconBlockBodyEip8321;
 import tech.pegasys.teku.spec.datastructures.blocks.blockbody.versions.eip8321.BeaconBlockBodySchemaEip8321;
+import tech.pegasys.teku.spec.datastructures.operations.PendingRandaoCommitment;
 import tech.pegasys.teku.spec.datastructures.operations.RandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.SignedRandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.state.Validator;
@@ -36,6 +38,11 @@ import tech.pegasys.teku.spec.util.DataStructureUtil;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class BlockProcessorEip8321Test {
     private final Spec spec = TestSpecFactory.createMinimalEip8321();
@@ -417,7 +424,8 @@ class BlockProcessorEip8321Test {
             createRegistrationsList(reg1, reg2);
 
         final MutableBeaconStateEip8321 mutableState = stateWithValidators.createWritableCopy();
-        blockProcessor.processRandaoCommitmentRegistrations(mutableState, registrations);
+        blockProcessor.processRandaoCommitmentRegistrations(
+            mutableState, registrations, BLSSignatureVerifier.SIMPLE);
 
         final UInt64 expectedActivationEpoch =
             spec.computeEpochAtSlot(mutableState.getSlot())
@@ -441,6 +449,85 @@ class BlockProcessorEip8321Test {
             .isEqualTo(commitment2);
         assertThat(mutableState.getPendingRandaoCommitments().get(1).getActivationEpoch())
             .isEqualTo(expectedActivationEpoch);
+    }
+
+    @Test
+    void processRandaoCommitmentRegistrations_usesCallerVerifier() throws Exception {
+        final BLSKeyPair key = BLSTestUtil.randomKeyPair(210);
+        final BeaconStateEip8321 state =
+            setValidatorPubKey(createStateWithProposer(proposerKeyPair, Bytes32.ZERO), 1, key);
+        final SignedRandaoCommitmentRegistration registration =
+            createSignedRegistration(state, key, 1, dataStructureUtil.randomBytes32());
+        final BLSSignatureVerifier verifier = mock(BLSSignatureVerifier.class);
+        when(verifier.verify(any(BLSPublicKey.class), any(), any())).thenReturn(true);
+        final MutableBeaconStateEip8321 mutableState = state.createWritableCopy();
+
+        blockProcessor.processRandaoCommitmentRegistrations(
+            mutableState, createRegistrationsList(registration), verifier);
+
+        verify(verifier).verify(eq(key.getPublicKey()), any(), eq(registration.getSignature()));
+        assertThat(mutableState.getPendingRandaoCommitments()).hasSize(1);
+        assertThat(mutableState.getPendingRandaoCommitments().get(0).getCommitment())
+            .isEqualTo(registration.getMessage().getCommitment());
+    }
+
+    @Test
+    void processOperationsWithSignatureVerifier_rejectsWhenCallerVerifierRejects() {
+        final BLSKeyPair key = BLSTestUtil.randomKeyPair(211);
+        final BeaconStateEip8321 state =
+            setValidatorPubKey(createStateWithProposer(proposerKeyPair, Bytes32.ZERO), 1, key);
+        final SignedRandaoCommitmentRegistration registration =
+            createSignedRegistration(state, key, 1, dataStructureUtil.randomBytes32());
+        final BLSSignatureVerifier verifier = mock(BLSSignatureVerifier.class);
+        final MutableBeaconStateEip8321 mutableState = state.createWritableCopy();
+        final BeaconBlockBody body = createBlockBody(BLSSignature.infinity(), Bytes32.ZERO, registration);
+
+        assertThatThrownBy(
+                () -> blockProcessor.processOperationsWithSignatureVerifier(
+                    mutableState, body, IndexedAttestationCache.NOOP, () -> null, UInt64.ZERO,
+                    verifier))
+            .isInstanceOf(BlockProcessingException.class)
+            .hasMessageContaining("RandaoCommitmentRegistration signature is invalid");
+        verify(verifier).verify(eq(key.getPublicKey()), any(), eq(registration.getSignature()));
+        assertThat(mutableState.getPendingRandaoCommitments())
+            .containsExactlyElementsOf(state.getPendingRandaoCommitments());
+    }
+
+    @Test
+    void processOperations_laterDuplicateOrInvalidRegistration_preservesExistingPending() {
+        final BLSKeyPair key1 = BLSTestUtil.randomKeyPair(212);
+        final BLSKeyPair key2 = BLSTestUtil.randomKeyPair(213);
+        final PendingRandaoCommitment pending =
+            new PendingRandaoCommitment(UInt64.valueOf(3), dataStructureUtil.randomBytes32(), UInt64.ONE);
+        final BeaconStateEip8321 state =
+            setValidatorPubKey(
+                    setValidatorPubKey(createStateWithProposer(proposerKeyPair, Bytes32.ZERO), 1, key1),
+                    2, key2)
+                .updatedEip8321(mutable -> mutable.getPendingRandaoCommitments().append(pending));
+        final SignedRandaoCommitmentRegistration valid =
+            createSignedRegistration(state, key1, 1, dataStructureUtil.randomBytes32());
+        final SignedRandaoCommitmentRegistration invalid =
+            createSignedRegistration(state, key1, 2, dataStructureUtil.randomBytes32());
+
+        assertOperationRejected(state, "Duplicated RandaoCommitmentRegistration", valid, valid);
+        assertOperationRejected(state, "RandaoCommitmentRegistration signature is invalid", valid, invalid);
+    }
+
+    @Test
+    void processOperations_existingCommitment_preservesPending() {
+        final BLSKeyPair key = BLSTestUtil.randomKeyPair(214);
+        final PendingRandaoCommitment pending =
+            new PendingRandaoCommitment(UInt64.valueOf(3), dataStructureUtil.randomBytes32(), UInt64.ONE);
+        final BeaconStateEip8321 state =
+            setValidatorPubKey(createStateWithProposer(proposerKeyPair, Bytes32.ZERO), 1, key)
+                .updatedEip8321(mutable -> {
+                    mutable.getRandaoCommitments().set(1, SszBytes32.of(dataStructureUtil.randomBytes32()));
+                    mutable.getPendingRandaoCommitments().append(pending);
+                });
+        final SignedRandaoCommitmentRegistration registration =
+            createSignedRegistration(state, key, 1, dataStructureUtil.randomBytes32());
+
+        assertOperationRejected(state, "already has a registered commitment", registration);
     }
 
     @Test
@@ -474,6 +561,33 @@ class BlockProcessorEip8321Test {
     }
 
     @Test
+    void registrationValidationIsDeferredUntilOperations() throws Exception {
+        final BeaconStateEip8321 state = createStateWithProposer(proposerKeyPair, Bytes32.ZERO);
+        final SignedRandaoCommitmentRegistration registration =
+            createSignedRegistration(
+                state, proposerKeyPair, 9999, dataStructureUtil.randomBytes32());
+        final BeaconBlock block =
+            createBlock(
+                UInt64.ZERO, UInt64.ZERO, BLSSignature.infinity(), Bytes32.ZERO, registration);
+        final SignedBeaconBlock signedBlock =
+            spec.getGenesisSchemaDefinitions()
+                .getSignedBeaconBlockSchema()
+                .create(block, BLSSignature.empty());
+
+        assertThat(
+                blockProcessor
+                    .validateBlockPreProcessing(state, signedBlock, BLSSignatureVerifier.SIMPLE)
+                    .isValid())
+            .isTrue();
+        final MutableBeaconStateEip8321 mutableState = state.createWritableCopy();
+        assertThatThrownBy(
+                () -> blockProcessor.processOperationsWithSignatureVerifier(
+                    mutableState, block.getBody(), IndexedAttestationCache.NOOP, () -> null,
+                    UInt64.ZERO, BLSSignatureVerifier.SIMPLE))
+            .isInstanceOf(BlockProcessingException.class);
+    }
+
+    @Test
     void processOperationsNoValidation_withRegistrations_shouldAppendPendingCommitment()
         throws Exception {
         final BeaconStateEip8321 state = createStateWithProposer(proposerKeyPair, Bytes32.ZERO);
@@ -488,8 +602,9 @@ class BlockProcessorEip8321Test {
             createBlockBody(BLSSignature.infinity(), Bytes32.ZERO, registration);
 
         final MutableBeaconStateEip8321 mutableState = stateWithValidator.createWritableCopy();
-        blockProcessor.processOperationsNoValidation(
-            mutableState, body, IndexedAttestationCache.NOOP, () -> null, UInt64.ZERO);
+        blockProcessor.processOperationsWithSignatureVerifier(
+            mutableState, body, IndexedAttestationCache.NOOP, () -> null, UInt64.ZERO,
+            BLSSignatureVerifier.SIMPLE);
 
         final UInt64 expectedActivationEpoch =
             spec.computeEpochAtSlot(mutableState.getSlot())
@@ -526,10 +641,63 @@ class BlockProcessorEip8321Test {
 
         assertThatThrownBy(
             () ->
-                blockProcessor.processOperationsNoValidation(
-                    mutableState, body, IndexedAttestationCache.NOOP, () -> null, UInt64.ZERO))
+                blockProcessor.processOperationsWithSignatureVerifier(
+                    mutableState, body, IndexedAttestationCache.NOOP, () -> null, UInt64.ZERO,
+                    BLSSignatureVerifier.SIMPLE))
             .isInstanceOf(BlockProcessingException.class)
             .hasMessageContaining("RandaoCommitmentRegistration signature is invalid");
+        assertThat(mutableState.getPendingRandaoCommitments())
+            .containsExactlyElementsOf(stateWithValidator.getPendingRandaoCommitments());
+    }
+
+    @Test
+    void processOperationsNoValidation_unknownValidator_shouldRejectWithoutPending() {
+        final BeaconStateEip8321 state = createStateWithProposer(proposerKeyPair, Bytes32.ZERO);
+        final SignedRandaoCommitmentRegistration registration =
+            createSignedRegistration(
+                state, BLSTestUtil.randomKeyPair(201), state.getValidators().size(),
+                dataStructureUtil.randomBytes32());
+        assertOperationRejected(state, "Invalid validator index", registration);
+    }
+
+    @Test
+    void processOperationsNoValidation_duplicateRegistration_shouldRejectWithoutPending() {
+        final BLSKeyPair key = BLSTestUtil.randomKeyPair(202);
+        final BeaconStateEip8321 state =
+            setValidatorPubKey(createStateWithProposer(proposerKeyPair, Bytes32.ZERO), 1, key);
+        final SignedRandaoCommitmentRegistration registration =
+            createSignedRegistration(state, key, 1, dataStructureUtil.randomBytes32());
+        assertOperationRejected(
+            state, "Duplicated RandaoCommitmentRegistration", registration, registration);
+    }
+
+    @Test
+    void processOperationsNoValidation_existingPendingRegistration_shouldReject() {
+        final BLSKeyPair key = BLSTestUtil.randomKeyPair(203);
+        final PendingRandaoCommitment pending =
+            new PendingRandaoCommitment(UInt64.ONE, dataStructureUtil.randomBytes32(), UInt64.ONE);
+        final BeaconStateEip8321 state =
+            setValidatorPubKey(createStateWithProposer(proposerKeyPair, Bytes32.ZERO), 1, key)
+                .updatedEip8321(mutable -> mutable.getPendingRandaoCommitments().append(pending));
+        final SignedRandaoCommitmentRegistration registration =
+            createSignedRegistration(state, key, 1, dataStructureUtil.randomBytes32());
+        assertOperationRejected(state, "already has a pending registration", registration);
+    }
+
+    private void assertOperationRejected(
+        final BeaconStateEip8321 state, final String reason,
+        final SignedRandaoCommitmentRegistration... registrations) {
+        final MutableBeaconStateEip8321 mutableState = state.createWritableCopy();
+        final BeaconBlockBody body =
+            createBlockBody(BLSSignature.infinity(), Bytes32.ZERO, registrations);
+        assertThatThrownBy(
+                () -> blockProcessor.processOperationsWithSignatureVerifier(
+                    mutableState, body, IndexedAttestationCache.NOOP, () -> null, UInt64.ZERO,
+                    BLSSignatureVerifier.SIMPLE))
+            .isInstanceOf(BlockProcessingException.class)
+            .hasMessageContaining(reason);
+        assertThat(mutableState.getPendingRandaoCommitments())
+            .containsExactlyElementsOf(state.getPendingRandaoCommitments());
     }
 
     private BeaconStateEip8321 setValidatorPubKey(
@@ -665,11 +833,7 @@ class BlockProcessorEip8321Test {
                                     schema.getAttesterSlashingsSchema(),
                                     () -> dataStructureUtil.randomAttesterSlashing(UInt64.ZERO),
                                     0))
-                            .deposits(
-                                dataStructureUtil.randomSszList(
-                                    schema.getDepositsSchema(),
-                                    dataStructureUtil::randomDepositWithoutIndex,
-                                    0))
+                            .deposits(schema.getDepositsSchema().of())
                             .voluntaryExits(
                                 dataStructureUtil.randomSszList(
                                     schema.getVoluntaryExitsSchema(),

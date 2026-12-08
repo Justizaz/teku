@@ -112,10 +112,27 @@ public class BlockProcessorBellatrix extends BlockProcessorAltair {
     }
     processRandaoNoValidation(state, block.getBody());
     processEth1Data(state, block.getBody());
-    processOperationsNoValidation(
-        state, block.getBody(), indexedAttestationCache, validatorExitContextSupplier, parentSlot);
+    processOperationsWithSignatureVerifier(
+        state,
+        block.getBody(),
+        indexedAttestationCache,
+        validatorExitContextSupplier,
+        parentSlot,
+        signatureVerifier);
     processSyncAggregate(
         state, blockBody.getOptionalSyncAggregate().orElseThrow(), signatureVerifier);
+  }
+
+  protected void processOperationsWithSignatureVerifier(
+      final MutableBeaconState state,
+      final BeaconBlockBody body,
+      final IndexedAttestationCache indexedAttestationCache,
+      final Supplier<BeaconStateMutators.ValidatorExitContext> validatorExitContextSupplier,
+      final UInt64 parentSlot,
+      final BLSSignatureVerifier signatureVerifier)
+      throws BlockProcessingException {
+    processOperationsNoValidation(
+        state, body, indexedAttestationCache, validatorExitContextSupplier, parentSlot);
   }
 
   public void executionProcessing(
