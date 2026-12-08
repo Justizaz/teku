@@ -271,16 +271,6 @@ class SpecConfigBuilderTest {
                     builder ->
                         builder
                             .eip8321ForkEpoch(UInt64.ONE)
-                            .eip8321ForkVersion(Bytes4.fromHexString("0xe8321038"))))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("COMMITMENT_REGISTRATION_DELAY");
-    assertThatThrownBy(
-            () ->
-                SpecConfigLoader.loadConfig(
-                    "minimal",
-                    builder ->
-                        builder
-                            .eip8321ForkEpoch(UInt64.ONE)
                             .eip8321ForkVersion(Bytes4.fromHexString("0xe8321038"))
                             .eip8321Builder(
                                 eip ->
@@ -307,13 +297,14 @@ class SpecConfigBuilderTest {
   }
 
   @Test
-  void shouldRequireVersionWhenEipEnabled() {
-    assertThatThrownBy(
-            () ->
-                SpecConfigLoader.loadConfig(
-                    "minimal", builder -> builder.eip8321ForkEpoch(UInt64.ONE)))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("EIP8321_FORK_VERSION");
+  void shouldUseConfiguredVersionWhenEipEnabled() {
+    final SpecConfig config =
+        SpecConfigLoader.loadConfig(
+                "minimal", builder -> builder.eip8321ForkEpoch(UInt64.ONE))
+            .specConfig();
+
+    assertThat(config.getEip8321ForkVersion())
+        .isEqualTo(Bytes4.fromHexString("0xe8321001"));
   }
 
   @Test

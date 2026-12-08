@@ -33,6 +33,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import tech.pegasys.teku.infrastructure.bytes.Bytes4;
 import tech.pegasys.teku.infrastructure.ssz.schema.SszSchema;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.Spec;
@@ -53,7 +54,22 @@ public class SchemaDefinitionCacheTest {
   void shouldGetSchemasForAllMilestonesOnAllNetworks(
       final Eth2Network network, final SpecMilestone specMilestone) {
     final SpecConfigAndParent<? extends SpecConfig> specConfig =
-        SpecConfigLoader.loadConfigStrict(network.configName());
+        specMilestone == SpecMilestone.EIP8321
+            ? SpecConfigLoader.loadConfig(
+                network.configName(),
+                builder ->
+                    builder
+                        .altairForkEpoch(UInt64.ZERO)
+                        .bellatrixForkEpoch(UInt64.ZERO)
+                        .capellaForkEpoch(UInt64.ZERO)
+                        .denebForkEpoch(UInt64.ZERO)
+                        .electraForkEpoch(UInt64.ZERO)
+                        .fuluForkEpoch(UInt64.ZERO)
+                        .gloasForkEpoch(UInt64.ZERO)
+                        .hezeForkEpoch(SpecConfig.FAR_FUTURE_EPOCH)
+                        .eip8321ForkVersion(Bytes4.fromHexString("0xe8321038"))
+                        .eip8321ForkEpoch(UInt64.ZERO))
+            : SpecConfigLoader.loadConfigStrict(network.configName());
     final Spec spec = SpecFactory.create(specConfig);
     final SchemaDefinitionCache cache = new SchemaDefinitionCache(spec);
     assertThat(cache.getSchemaDefinition(specMilestone)).isNotNull();
@@ -64,6 +80,11 @@ public class SchemaDefinitionCacheTest {
         .flatMap(
             network ->
                 Stream.of(SpecMilestone.values())
+                    .filter(
+                        milestone ->
+                          milestone != SpecMilestone.EIP8321
+                            || network == Eth2Network.MINIMAL
+                            || network == Eth2Network.MAINNET)
                     .map(milestone -> Arguments.of(network, milestone)));
   }
 

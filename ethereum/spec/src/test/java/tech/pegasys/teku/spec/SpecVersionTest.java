@@ -18,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Optional;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.config.SpecConfig;
 import tech.pegasys.teku.spec.config.SpecConfigAltair;
 import tech.pegasys.teku.spec.config.SpecConfigBellatrix;
@@ -110,12 +111,19 @@ class SpecVersionTest {
             SpecVersion.create(SpecMilestone.HEZE, minimalConfig, SchemaRegistryBuilder.create());
       }
       case EIP8321 -> {
+        final SpecConfig eipConfig =
+            SpecConfigLoader.loadConfig(
+                Eth2Network.MINIMAL.configName(),
+                builder ->
+                  builder.eip8321ForkEpoch(UInt64.ONE))
+                .specConfig();
+
         expectedVersion =
             SpecVersion.createEip8321(
-                SpecConfigEip8321.required(minimalConfig), SchemaRegistryBuilder.create());
+                SpecConfigEip8321.required(eipConfig), SchemaRegistryBuilder.create());
         actualVersion =
             SpecVersion.create(
-                SpecMilestone.EIP8321, minimalConfig, SchemaRegistryBuilder.create());
+                SpecMilestone.EIP8321, eipConfig, SchemaRegistryBuilder.create());
       }
     }
 

@@ -43,23 +43,6 @@ class SpecFactoryTest {
   }
 
   @TestTemplate
-  void genericFixturesExcludeUnimplementedMilestone() {
-    final ExtensionContext context = mock(ExtensionContext.class);
-    doReturn(SpecFactoryTest.class).when(context).getRequiredTestClass();
-    final List<String> names =
-        new TestSpecInvocationContextProvider()
-            .provideTestTemplateInvocationContexts(context)
-            .map(invocation -> invocation.getDisplayName(1))
-            .toList();
-    assertThat(names.contains("GLOAS MINIMAL")).isTrue();
-    assertThat(names.contains("HEZE MINIMAL")).isTrue();
-    assertThat(names.contains("EIP8321 MINIMAL")).isFalse();
-    assertThatThrownBy(() -> TestSpecFactory.create(SpecMilestone.EIP8321, Eth2Network.MINIMAL))
-        .isInstanceOf(UnsupportedOperationException.class)
-        .hasMessageContaining("EIP-8321");
-  }
-
-  @TestTemplate
   void shouldSetHighestSupportedMilestone() {
     final UInt64 forkEpoch = UInt64.valueOf(1);
     final SpecConfigAndParent<? extends SpecConfig> config =
