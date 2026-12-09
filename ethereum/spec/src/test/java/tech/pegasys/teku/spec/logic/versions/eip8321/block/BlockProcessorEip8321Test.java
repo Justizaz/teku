@@ -241,6 +241,36 @@ class BlockProcessorEip8321Test {
     }
 
     @Test
+    void hashChain_twoSequentialRandaoUpdatesConsumeOneLinkEach() throws Exception {
+        final Bytes32 secondReveal = Bytes32.fromHexString("0x" + "01".repeat(32));
+        final Bytes32 firstReveal = Bytes32.fromHexString(
+            "0x8b6befd1e7f81a1acc0c469e287d3ffa0dafb683685fbbd481a6d10e1d564aa5");
+        final Bytes32 initialCommitment = Bytes32.fromHexString(
+            "0x49dc0b53f6932b1fce9215b9ad6acb462de0b6c90d9b0714d3fded20cc3662c6");
+        final BeaconStateEip8321 preState = createStateWithProposer(proposerKeyPair, initialCommitment);
+        final int proposerIndex = spec.getBeaconProposerIndex(preState, UInt64.ZERO);
+        final UInt64 epoch = spec.computeEpochAtSlot(UInt64.ZERO);
+        final int mixIndex = epoch.mod(spec.getGenesisSpecConfig().getEpochsPerHistoricalVector()).intValue();
+        final Bytes32 initialMix = spec.getRandaoMix(preState, epoch);
+        final MutableBeaconStateEip8321 state = preState.createWritableCopy();
+        final BeaconBlock first = createBlock(UInt64.ZERO, UInt64.valueOf(proposerIndex), BLSSignature.infinity(), firstReveal);
+        final BeaconBlock second = createBlock(UInt64.ZERO, UInt64.valueOf(proposerIndex), BLSSignature.infinity(), secondReveal);
+
+        assertThat(blockProcessor.verifyRandao(state, second, BLSSignatureVerifier.SIMPLE).isValid()).isFalse();
+        assertThat(blockProcessor.verifyRandao(state, first, BLSSignatureVerifier.SIMPLE).isValid()).isTrue();
+        blockProcessor.processRandaoNoValidation(state, first.getBody());
+        final Bytes32 firstMix = HashChainRandaoUtil.computeNextMix(initialMix, firstReveal);
+        assertThat(state.getRandaoCommitments().get(proposerIndex).get()).isEqualTo(firstReveal);
+        assertThat(state.getRandaoMixes().get(mixIndex).get()).isEqualTo(firstMix);
+        assertThat(blockProcessor.verifyRandao(state, first, BLSSignatureVerifier.SIMPLE).isValid()).isFalse();
+        assertThat(blockProcessor.verifyRandao(state, second, BLSSignatureVerifier.SIMPLE).isValid()).isTrue();
+        blockProcessor.processRandaoNoValidation(state, second.getBody());
+        assertThat(state.getRandaoCommitments().get(proposerIndex).get()).isEqualTo(secondReveal);
+        assertThat(state.getRandaoMixes().get(mixIndex).get())
+            .isEqualTo(HashChainRandaoUtil.computeNextMix(firstMix, secondReveal));
+    }
+
+    @Test
     void processRandaoNoValidation_legacy_updatesMixAndLeavesCommitmentUnchanged() throws Exception {
         final BeaconStateEip8321 preState = createStateWithProposer(proposerKeyPair, Bytes32.ZERO);
         final int proposerIndex = spec.getBeaconProposerIndex(preState, UInt64.ZERO);

@@ -18,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 import org.junit.jupiter.api.Test;
+import tech.pegasys.teku.infrastructure.crypto.Hash;
 
 class HashChainRandaoUtilTest {
 
@@ -29,6 +30,14 @@ class HashChainRandaoUtilTest {
       Bytes32.fromHexString("0x8b6befd1e7f81a1acc0c469e287d3ffa0dafb683685fbbd481a6d10e1d564aa5");
   private static final Bytes32 SECOND_COMMITMENT =
       Bytes32.fromHexString("0x49dc0b53f6932b1fce9215b9ad6acb462de0b6c90d9b0714d3fded20cc3662c6");
+
+  @Test
+  void keccak256EmptyInputKnownAnswer() {
+    assertThat(Hash.keccak256(Bytes.EMPTY))
+        .isEqualTo(
+            Bytes32.fromHexString(
+                "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"));
+  }
 
   @Test
   void commitmentUsesExactPrefixedInputAndEthereumKeccak() {

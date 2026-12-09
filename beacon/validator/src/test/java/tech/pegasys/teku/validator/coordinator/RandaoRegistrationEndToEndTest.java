@@ -14,6 +14,7 @@
 package tech.pegasys.teku.validator.coordinator;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -30,6 +31,7 @@ import tech.pegasys.teku.ethereum.performance.trackers.BlockProductionPerformanc
 import tech.pegasys.teku.infrastructure.async.SafeFuture;
 import tech.pegasys.teku.infrastructure.async.StubAsyncRunner;
 import tech.pegasys.teku.infrastructure.metrics.StubMetricsSystem;
+import tech.pegasys.teku.infrastructure.ssz.primitive.SszBytes32;
 import tech.pegasys.teku.infrastructure.time.StubTimeProvider;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.Spec;
@@ -197,6 +199,61 @@ class RandaoRegistrationEndToEndTest {
               false,
               Optional.of(BuilderConfig.NO_OP),
               BlockProductionPerformance.NOOP);
+      final int proposerIndex = spec.getBeaconProposerIndex(preState, slot);
+      final BeaconStateEip8321 registeredState =
+          upgraded.updatedEip8321(
+              state -> state.getRandaoCommitments().set(proposerIndex, SszBytes32.of(commitment)));
+      final var registeredContext =
+          new BlockProductionContext(
+              slot,
+              registeredState,
+              context.parentForkChoiceNode(),
+              context.parentExecutionBlockHash(),
+              context.randaoReveal(),
+              context.graffiti(),
+              false,
+              context.builderConfig(),
+              context.blockProductionPerformance());
+      final BlockFactory blockFactory = new MilestoneBasedBlockFactory(spec, factory);
+      assertThatThrownBy(() -> blockFactory.createUnsignedBlock(registeredContext).getImmediately())
+          .hasRootCauseInstanceOf(IllegalStateException.class)
+          .hasStackTraceContaining("hash-chain reveal material is unavailable");
+      final var registeredWithPayload =
+          new BlockProductionContext(
+              slot,
+              registeredState,
+              context.parentForkChoiceNode(),
+              context.parentExecutionBlockHash(),
+              context.randaoReveal(),
+              context.graffiti(),
+              true,
+              context.builderConfig(),
+              context.blockProductionPerformance());
+      assertThatThrownBy(
+              () -> blockFactory.createUnsignedBlock(registeredWithPayload).getImmediately())
+          .hasRootCauseInstanceOf(IllegalStateException.class)
+          .hasStackTraceContaining("hash-chain reveal material is unavailable");
+      final BeaconBlock unregisteredBlock =
+          blockFactory.createUnsignedBlock(context).getImmediately().blockContainer().getBlock();
+      assertThat(BeaconBlockBodyEip8321.required(unregisteredBlock.getBody()).getHashChainReveal())
+          .isEqualTo(Bytes32.ZERO);
+      final int otherIndex = (proposerIndex + 1) % upgraded.getRandaoCommitments().size();
+      final BeaconStateEip8321 otherRegistered =
+          upgraded.updatedEip8321(
+              state -> state.getRandaoCommitments().set(otherIndex, SszBytes32.of(commitment)));
+      final var otherContext =
+          new BlockProductionContext(
+              slot,
+              otherRegistered,
+              context.parentForkChoiceNode(),
+              context.parentExecutionBlockHash(),
+              context.randaoReveal(),
+              context.graffiti(),
+              false,
+              context.builderConfig(),
+              context.blockProductionPerformance());
+      assertThat(blockFactory.createUnsignedBlock(otherContext).getImmediately().blockContainer())
+          .isNotNull();
       final BeaconBlockBodyEip8321 body =
           BeaconBlockBodyEip8321.required(
               schema.createBlockBody(factory.createSelector(context)).getImmediately());

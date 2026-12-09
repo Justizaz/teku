@@ -18,6 +18,7 @@ import static tech.pegasys.teku.spec.constants.EthConstants.GWEI_TO_WEI;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import org.apache.tuweni.bytes.Bytes32;
 import tech.pegasys.teku.ethereum.performance.trackers.BlockPublishingPerformance;
 import tech.pegasys.teku.infrastructure.async.SafeFuture;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
@@ -58,9 +59,20 @@ public class BlockFactoryPhase0 implements BlockFactory {
       final BlockProductionContext blockProductionContext) {
     final BeaconState blockSlotState = blockProductionContext.blockSlotState();
     final UInt64 proposalSlot = blockProductionContext.proposalSlot();
+    final int proposerIndex = spec.getBeaconProposerIndex(blockSlotState, proposalSlot);
+    if (blockSlotState
+        .toVersionEip8321()
+        .map(state -> !state.getRandaoCommitments().get(proposerIndex).get().equals(Bytes32.ZERO))
+        .orElse(false)) {
+      return SafeFuture.failedFuture(
+          new IllegalStateException(
+              "Cannot produce block for proposer "
+                  + proposerIndex
+                  + ": hash-chain reveal material is unavailable"));
+    }
     return spec.createNewUnsignedBlock(
         proposalSlot,
-        spec.getBeaconProposerIndex(blockSlotState, proposalSlot),
+        proposerIndex,
         blockSlotState,
         blockProductionContext.parentRoot(),
         operationSelector.createSelector(blockProductionContext),

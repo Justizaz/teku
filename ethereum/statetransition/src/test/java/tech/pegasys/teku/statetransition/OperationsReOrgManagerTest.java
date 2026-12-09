@@ -31,20 +31,28 @@ import org.apache.tuweni.bytes.Bytes32;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tech.pegasys.teku.infrastructure.async.SafeFuture;
+import tech.pegasys.teku.infrastructure.async.StubAsyncRunner;
+import tech.pegasys.teku.infrastructure.metrics.StubMetricsSystem;
+import tech.pegasys.teku.infrastructure.time.StubTimeProvider;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.Spec;
 import tech.pegasys.teku.spec.TestSpecFactory;
 import tech.pegasys.teku.spec.datastructures.attestation.ValidatableAttestation;
 import tech.pegasys.teku.spec.datastructures.blocks.BeaconBlock;
+import tech.pegasys.teku.spec.datastructures.blocks.blockbody.BeaconBlockBody;
+import tech.pegasys.teku.spec.datastructures.blocks.blockbody.versions.eip8321.BeaconBlockBodySchemaEip8321;
 import tech.pegasys.teku.spec.datastructures.forkchoice.ForkChoicePayloadStatus;
 import tech.pegasys.teku.spec.datastructures.operations.AttesterSlashing;
 import tech.pegasys.teku.spec.datastructures.operations.ProposerSlashing;
+import tech.pegasys.teku.spec.datastructures.operations.RandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.SignedBlsToExecutionChange;
+import tech.pegasys.teku.spec.datastructures.operations.SignedRandaoCommitmentRegistration;
 import tech.pegasys.teku.spec.datastructures.operations.SignedVoluntaryExit;
 import tech.pegasys.teku.spec.datastructures.util.AttestationProcessingResult;
 import tech.pegasys.teku.spec.util.DataStructureUtil;
 import tech.pegasys.teku.statetransition.attestation.AggregatingAttestationPool;
 import tech.pegasys.teku.statetransition.attestation.AttestationManager;
+import tech.pegasys.teku.statetransition.validation.OperationValidator;
 import tech.pegasys.teku.storage.api.ReorgContext;
 import tech.pegasys.teku.storage.client.RecentChainData;
 
@@ -63,6 +71,8 @@ public class OperationsReOrgManagerTest {
   private final AttestationManager attestationManager = mock(AttestationManager.class);
   private final MappedOperationPool<SignedBlsToExecutionChange> blsToExecutionOperationPool =
       mock(MappedOperationPool.class);
+  private final MappedOperationPool<SignedRandaoCommitmentRegistration> randaoRegistrationPool =
+      mock(MappedOperationPool.class);
 
   private final RecentChainData recentChainData = mock(RecentChainData.class);
 
@@ -74,6 +84,7 @@ public class OperationsReOrgManagerTest {
           attestationPool,
           attestationManager,
           blsToExecutionOperationPool,
+          randaoRegistrationPool,
           recentChainData);
 
   @Test
@@ -196,6 +207,121 @@ public class OperationsReOrgManagerTest {
             fork2Block2.getSlot(), fork2Block2.getBody().getAttestations());
     verify(blsToExecutionOperationPool)
         .removeAll(fork2Block2.getBody().getOptionalBlsToExecutionChanges().orElseThrow());
+    verifyNoInteractions(randaoRegistrationPool);
+  }
+
+  @Test
+  void shouldRequeueAndRemoveRegistrationsByValidatorIndex() {
+    final Spec eipSpec = TestSpecFactory.createMinimalEip8321();
+    final DataStructureUtil eipData = new DataStructureUtil(eipSpec);
+    final var schema =
+        BeaconBlockBodySchemaEip8321.required(
+                eipSpec.atSlot(UInt64.ZERO).getSchemaDefinitions().getBeaconBlockBodySchema())
+            .getRandaoCommitmentRegistrationsSchema();
+    final StubTimeProvider time = StubTimeProvider.withTimeInSeconds(1000);
+    final MappedOperationPool<SignedRandaoCommitmentRegistration> pool =
+        new MappedOperationPool<>(
+            "RegistrationReorgTest",
+            new StubMetricsSystem(),
+            slot -> schema,
+            mock(OperationValidator.class),
+            new StubAsyncRunner(time),
+            time);
+    final OperationsReOrgManager manager =
+        new OperationsReOrgManager(
+            proposerSlashingOperationPool,
+            attesterSlashingOperationPool,
+            exitOperationPool,
+            attestationPool,
+            attestationManager,
+            blsToExecutionOperationPool,
+            pool,
+            recentChainData);
+    final SignedRandaoCommitmentRegistration oldRegistration =
+        new SignedRandaoCommitmentRegistration(
+            new RandaoCommitmentRegistration(UInt64.ONE, eipData.randomBytes32()),
+            eipData.randomSignature());
+    final SignedRandaoCommitmentRegistration competingRegistration =
+        new SignedRandaoCommitmentRegistration(
+            new RandaoCommitmentRegistration(
+                oldRegistration.getValidatorId(), eipData.randomBytes32()),
+            eipData.randomSignature());
+    final SignedRandaoCommitmentRegistration retained =
+        new SignedRandaoCommitmentRegistration(
+            new RandaoCommitmentRegistration(UInt64.valueOf(2), eipData.randomBytes32()),
+            eipData.randomSignature());
+    final BeaconBlock oldBlock = eipData.randomBeaconBlock(10);
+    final BeaconBlock newBlock = eipData.randomBeaconBlock(11);
+    final BeaconBlockBody oldBody = mock(BeaconBlockBody.class);
+    final BeaconBlockBody newBody = mock(BeaconBlockBody.class);
+    final BeaconBlock oldMock = mock(BeaconBlock.class);
+    final BeaconBlock newMock = mock(BeaconBlock.class);
+    when(oldMock.getBody()).thenReturn(oldBody);
+    when(newMock.getBody()).thenReturn(newBody);
+    when(oldBody.getOptionalRandaoCommitmentRegistrations())
+        .thenReturn(Optional.of(schema.createFromElements(List.of(oldRegistration, retained))));
+    when(newBody.getOptionalRandaoCommitmentRegistrations())
+        .thenReturn(Optional.of(schema.createFromElements(List.of(competingRegistration))));
+    when(oldBody.getAttestations()).thenReturn(oldBlock.getBody().getAttestations());
+    when(recentChainData.getSpec()).thenReturn(eipSpec);
+    when(attestationManager.onAttestation(any()))
+        .thenReturn(SafeFuture.completedFuture(AttestationProcessingResult.SUCCESSFUL));
+    final UInt64 ancestor = UInt64.valueOf(9);
+    final NavigableMap<UInt64, Bytes32> oldRoots = new TreeMap<>();
+    oldRoots.put(UInt64.valueOf(10), oldBlock.hashTreeRoot());
+    final NavigableMap<UInt64, Bytes32> newRoots = new TreeMap<>();
+    newRoots.put(UInt64.valueOf(11), newBlock.hashTreeRoot());
+    when(recentChainData.getAncestorsOnFork(ancestor, oldBlock.hashTreeRoot()))
+        .thenReturn(oldRoots);
+    when(recentChainData.getAncestorsOnFork(ancestor, newBlock.hashTreeRoot()))
+        .thenReturn(newRoots);
+    when(recentChainData.retrieveBlockByRoot(oldBlock.hashTreeRoot()))
+        .thenReturn(SafeFuture.completedFuture(Optional.of(oldMock)));
+    when(recentChainData.retrieveBlockByRoot(newBlock.hashTreeRoot()))
+        .thenReturn(SafeFuture.completedFuture(Optional.of(newMock)));
+    pool.addAll(schema.createFromElements(List.of(competingRegistration)));
+
+    assertThat(manager.onLateBlockReorgPreparation(ancestor, oldBlock.hashTreeRoot()))
+        .isCompleted();
+    assertThat(pool.getAll()).containsExactlyInAnyOrder(competingRegistration, retained);
+
+    manager.chainHeadUpdated(
+        UInt64.valueOf(11),
+        Bytes32.ZERO,
+        newBlock.hashTreeRoot(),
+        false,
+        false,
+        Bytes32.ZERO,
+        Bytes32.ZERO,
+        Optional.empty(),
+        ReorgContext.of(
+            oldBlock.hashTreeRoot(), UInt64.ZERO, Bytes32.ZERO, ancestor, Bytes32.ZERO));
+
+    assertThat(pool.getAll()).containsExactly(retained);
+  }
+
+  @Test
+  void lateBlockReorgPreparationRequeuesRegistrations() {
+    final Spec eipSpec = TestSpecFactory.createMinimalEip8321();
+    final DataStructureUtil eipData = new DataStructureUtil(eipSpec);
+    final BeaconBlock block = eipData.randomBeaconBlock(11);
+    final UInt64 ancestor = UInt64.valueOf(10);
+    final NavigableMap<UInt64, Bytes32> roots = new TreeMap<>();
+    roots.put(block.getSlot(), block.hashTreeRoot());
+    when(recentChainData.getAncestorsOnFork(ancestor, block.hashTreeRoot())).thenReturn(roots);
+    when(recentChainData.retrieveBlockByRoot(block.hashTreeRoot()))
+        .thenReturn(SafeFuture.completedFuture(Optional.of(block)));
+    when(recentChainData.getSpec()).thenReturn(eipSpec);
+    when(attestationManager.onAttestation(any()))
+        .thenReturn(SafeFuture.completedFuture(AttestationProcessingResult.SUCCESSFUL));
+
+    assertThat(operationsReOrgManager.onLateBlockReorgPreparation(ancestor, block.hashTreeRoot()))
+        .isCompleted();
+    assertThat(block.getBody().getOptionalRandaoCommitmentRegistrations().orElseThrow())
+        .isNotEmpty();
+    verify(randaoRegistrationPool)
+        .addAll(block.getBody().getOptionalRandaoCommitmentRegistrations().orElseThrow());
+    verify(randaoRegistrationPool, never()).removeAll(any());
   }
 
   @Test
@@ -226,7 +352,8 @@ public class OperationsReOrgManagerTest {
         exitOperationPool,
         proposerSlashingOperationPool,
         attesterSlashingOperationPool,
-        blsToExecutionOperationPool);
+        blsToExecutionOperationPool,
+        randaoRegistrationPool);
   }
 
   @Test
