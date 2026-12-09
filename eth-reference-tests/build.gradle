@@ -184,3 +184,41 @@ tasks.named('referenceTest') {
 	// on top of the states under test, so give it more than Gradle's 512m default.
 	maxHeapSize = '2g'
 }
+
+// Compile the reusable executors without generating or compiling every fixture class.
+sourceSets {
+	focusedReferenceTest {
+		java.srcDir 'src/referenceTest/java'
+		resources.srcDir 'src/referenceTest/resources'
+		resources.exclude 'consensus-spec-tests/**'
+		compileClasspath += sourceSets.referenceTest.compileClasspath
+		runtimeClasspath += configurations.referenceTestRuntimeClasspath
+	}
+}
+
+tasks.register('focusedReferenceTest', Test) {
+	group = 'verification'
+	description = 'Run one pyspec fixture using -Pfixture=<config>/<fork>/<runner>/<handler>/pyspec_tests/<case>'
+	testClassesDirs = sourceSets.focusedReferenceTest.output.classesDirs
+	classpath = sourceSets.focusedReferenceTest.runtimeClasspath
+	useJUnitPlatform()
+	filter {
+		includeTestsMatching 'tech.pegasys.teku.reference.FocusedReferenceTest'
+		failOnNoMatchingTests = true
+	}
+	configureRefTestLocation(it)
+	maxHeapSize = '2g'
+	outputs.upToDateWhen { false }
+	doFirst {
+		def fixture = project.findProperty('fixture')
+		if (!fixture) {
+			throw new GradleException('Specify -Pfixture=<config>/<fork>/<runner>/<handler>/pyspec_tests/<case>')
+		}
+		systemProperty 'teku.focused.fixture', fixture
+	}
+	afterSuite { descriptor, result ->
+		if (!descriptor.parent && (result.testCount != 1 || result.skippedTestCount != 0)) {
+			throw new GradleException("Focused fixture was not executed: ${result.testCount} tests, ${result.skippedTestCount} skipped")
+		}
+	}
+}

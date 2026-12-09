@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import tech.pegasys.teku.ethtests.finder.TestDefinition;
+import tech.pegasys.teku.infrastructure.ssz.sos.SszDeserializeException;
 import tech.pegasys.teku.infrastructure.ssz.sos.SszMaxLengthExceededException;
 
 class SszMaxLengthFixturesTest {
@@ -53,6 +54,34 @@ class SszMaxLengthFixturesTest {
                     __ -> {
                       throw new SszMaxLengthExceededException("List", 9, 8);
                     }));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "networking/gossip_beacon_block, gossip_beacon_block__reject_too_many_attestations",
+    "networking/gossip_execution_payload_envelope, gossip_execution_payload_envelope__reject_too_many_withdrawals",
+    "operations/attester_slashing, invalid_too_many_attesting_indices",
+    "operations/parent_execution_payload, invalid_too_many_builder_deposit_requests",
+    "sanity/blocks, invalid_too_many_payload_attestations"
+  })
+  void minimalFixtureRecognizesOnlyLimitRejection(final String type, final String name) {
+    final TestDefinition definition = new TestDefinition("eip8321", "minimal", type, name, "x");
+    assertThatNoException()
+        .isThrownBy(
+            () ->
+                SszMaxLengthFixtures.REJECTED_BY_SSZ_LIMITS.run(
+                    definition,
+                    __ -> {
+                      throw new SszMaxLengthExceededException("List", 9, 8);
+                    }));
+    assertThatThrownBy(
+            () ->
+                SszMaxLengthFixtures.REJECTED_BY_SSZ_LIMITS.run(
+                    definition,
+                    __ -> {
+                      throw new SszDeserializeException("malformed SSZ");
+                    }))
+        .isExactlyInstanceOf(SszDeserializeException.class);
   }
 
   @Test
